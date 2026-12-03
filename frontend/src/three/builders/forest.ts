@@ -28,6 +28,7 @@ import type { ScenePart } from "../parts";
 import type { SeasonState } from "../sun";
 import type { Terrain } from "../terrain";
 import { readDebugParams } from "../../debugParams";
+import { addSnow } from "../snow";
 
 export interface ForestTree {
   /** In the local frame; the tree stands on the ground there. */
@@ -68,6 +69,8 @@ export interface Forest {
 }
 
 const TRUNK_RADIUS_SHARE = 0.018;
+// How white a crown turns under snow, at most.
+const CROWN_SNOW = 0.6;
 const MIN_TRUNK_RADIUS_M = 0.05;
 
 const TILE_M = 192;
@@ -122,7 +125,10 @@ export function buildForest(
 
   const crownMaterials = new Map<string, THREE.MeshStandardMaterial>();
   for (const [name, kind] of Object.entries(source.kinds)) {
-    crownMaterials.set(name, materials.shared(`forest-crown:${name}`, { color: kind.summer, roughness: 0.95 }));
+    const material = materials.shared(`forest-crown:${name}`, { color: kind.summer, roughness: 0.95 });
+    // Snow above the line (see snow.ts), the needles showing through.
+    addSnow(material, materials.snow, { cover: CROWN_SNOW });
+    crownMaterials.set(name, material);
   }
 
   const byTile = new Map<string, ForestTree[]>();

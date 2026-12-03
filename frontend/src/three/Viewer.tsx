@@ -113,6 +113,8 @@ interface ViewerProps {
    * prop rather than recomputed here. Applied to the scene built, without
    * rebuilding it. */
   season: SeasonState;
+  /** The pack's overlays hidden (FrontendPack.scene3d.overlays). */
+  hiddenOverlays?: ReadonlySet<string>;
   /** Eye-level viewpoint placed on the map. Null shows the overview instead. */
   pose: CameraPose | null;
   /** Fires as the 3D camera moves, so the plan view can track it. Throttled,
@@ -143,6 +145,8 @@ interface ViewerProps {
   onCrowdExposure?: (exposure: CrowdExposure | null) => void;
 }
 
+const NO_OVERLAYS_HIDDEN: ReadonlySet<string> = new Set();
+
 /** The realistic 3D view.
  *
  * Owns its own WebGL context, separate from MapLibre's — two contexts is well
@@ -161,6 +165,7 @@ export function Viewer({
   active,
   sun,
   season,
+  hiddenOverlays = NO_OVERLAYS_HIDDEN,
   pose,
   t,
   onViewChange,
@@ -243,6 +248,8 @@ export function Viewer({
   sunRef.current = sun;
   const seasonRef = useRef(season);
   seasonRef.current = season;
+  const hiddenOverlaysRef = useRef(hiddenOverlays);
+  hiddenOverlaysRef.current = hiddenOverlays;
   const activeRef = useRef(active);
   activeRef.current = active;
   const poseRef = useRef(pose);
@@ -474,7 +481,7 @@ export function Viewer({
     });
     walkRef.current = walk;
 
-    const lighting = new Lighting(threeScene, renderer);
+    const lighting = new Lighting(threeScene, renderer, activePack().scene3d.nightLight);
     lighting.setSun(sunRef.current);
     lightingRef.current = lighting;
 
@@ -833,6 +840,7 @@ export function Viewer({
     threeScene.add(built.group);
     builtRef.current = built;
     built.applySeason(seasonRef.current);
+    built.showOverlays(hiddenOverlaysRef.current);
     thermalOverlayRef.current?.setTerrain(built.terrain);
     thermalOverlayRef.current?.set(thermalRef.current?.field ?? null, thermalRef.current?.layer ?? null, thermalRef.current?.stale);
     const crowdElements = showInterventions ? scene.elements : scene.elements.filter((e) => e.source === "baseline");
@@ -946,6 +954,10 @@ export function Viewer({
   useEffect(() => {
     builtRef.current?.applySeason(season);
   }, [season]);
+
+  useEffect(() => {
+    builtRef.current?.showOverlays(hiddenOverlays);
+  }, [hiddenOverlays]);
 
   useEffect(() => {
     replanCrowd();

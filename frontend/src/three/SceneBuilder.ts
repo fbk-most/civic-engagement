@@ -24,6 +24,7 @@ import { buildWater } from "./builders/water";
 import { buildBoundary } from "./builders/boundary";
 import { buildTerrainSurface } from "./builders/terrainSurface";
 import { paintCovers } from "./builders/coverPaint";
+import { setSnowLine } from "./snow";
 import { ACTIVE_PROVIDER } from "./builders/buildings";
 import { anchorFromPolygon, localBounds, polygonRings, toLocal, type GeoAnchor } from "./geo";
 import { MaterialLibrary } from "./materials";
@@ -49,9 +50,13 @@ export interface BuiltScene {
    * the pack's streetlights...): `Viewer` calls their hooks, rather than
    * rebuilding them on every sun change. */
   parts: ScenePart[];
-  /** Shows the trees as in `season` (leaf density, autumn tint): the scene
-   * itself doesn't depend on the date, so a date change needs no rebuild. */
+  /** Shows the scene as in `season`: the trees (leaf density, autumn
+   * tint), the snow and the seasonal covers (the pack's), the pack's parts.
+   * The scene's geometry doesn't depend on the date, so a date change needs
+   * no rebuild. */
   applySeason: (season: SeasonState) => void;
+  /** Hides the parts of the overlays in `hidden`, shows the others. */
+  showOverlays: (hidden: ReadonlySet<string>) => void;
   /** Lets go of what the scene shares with others (the tree chunks, see
    * builders/vegetation.ts): call `disposeScene`, not this. */
   release: () => void;
@@ -120,16 +125,21 @@ export async function buildScene(
           anchor,
           terrain.grid,
           (type) => (scene3d.coverSurfaces[type] ? materials.averageColor(scene3d.coverSurfaces[type]) : null),
-          materials.averageColor(scene3d.terrainSurface ?? { color: 0x7d8a5c, roughness: 1 })
+          materials.averageColor(scene3d.terrainSurface ?? { color: 0x7d8a5c, roughness: 1 }),
+          scene3d.seasonalCovers
         )
       : null;
+  let setTints: ((tints: Record<string, [number, number]>) => void) | null = null;
   if (paint) {
-    const material = materials.paintedTerrain(paint);
+    const painted = materials.paintedTerrain(paint);
+    const material = painted.material;
+    setTints = painted.setTints;
     parts.push({
       object: named(buildTerrainSurface(terrain, material, 0), "terrain"),
       dispose: () => {
         material.dispose();
         paint.texture.dispose();
+        paint.seasonMask?.dispose();
       },
     });
   } else {
@@ -153,7 +163,8 @@ export async function buildScene(
     parts.push(forest.part);
   }
 
-  for (const build of scene3d.parts) parts.push(await build({ elements, covers, anchor, materials, terrain }));
+  const life = scene.life ?? null;
+  for (const build of scene3d.parts) parts.push(await build({ elements, covers, anchor, materials, terrain, life }));
   const water = buildWater(covers, anchor, terrain);
   named(water.object, "water");
   parts.push(water);
@@ -163,7 +174,21 @@ export async function buildScene(
     named(boundary.object, "boundary");
     parts.push(boundary);
   }
-  for (const [i, part] of parts.entries()) group.add(named(part.object, `part ${i + 1}`));
+  // A part of an overlay sits in a group of its own, so that hiding it
+  // doesn't fight the part's own visibility (a fade, the night...).
+  const overlays: { id: string; holder: THREE.Group }[] = [];
+  for (const [i, part] of parts.entries()) {
+    const object = named(part.object, `part ${i + 1}`);
+    if (!part.overlay) {
+      group.add(object);
+      continue;
+    }
+    const holder = new THREE.Group();
+    holder.name = `overlay ${part.overlay}`;
+    holder.add(object);
+    group.add(holder);
+    overlays.push({ id: part.overlay, holder });
+  }
 
   return {
     group,
@@ -175,6 +200,14 @@ export async function buildScene(
     applySeason: (season) => {
       vegetation.applySeason(season);
       forest?.applySeason(season);
+      // The pack's ground for the date: the snow, the seasonal covers.
+      const ground = scene3d.season?.(season.when, life) ?? null;
+      setSnowLine(materials.snow, ground?.snowLineM ?? null, terrain);
+      setTints?.(ground?.coverTints ?? {});
+      for (const part of parts) part.setSeason?.(season);
+    },
+    showOverlays: (hidden) => {
+      for (const { id, holder } of overlays) holder.visible = !hidden.has(id);
     },
     release: vegetation.release,
   };

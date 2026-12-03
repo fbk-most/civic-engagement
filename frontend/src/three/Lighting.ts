@@ -45,6 +45,8 @@ export interface SiteBounds {
 export class Lighting {
   readonly sun: THREE.DirectionalLight;
   private moonlight: THREE.HemisphereLight;
+  /** The night's ambient floor (see NIGHT_AMBIENT_INTENSITY). */
+  private nightAmbient: number;
 
   private scene: THREE.Scene;
   private sky: Sky;
@@ -62,8 +64,11 @@ export class Lighting {
    * horizon"). Driven by the same altitude fade as the sun's own intensity. */
   private sunDiscVisibility = 0;
 
-  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+  /** `nightAmbient`: the night's ambient floor, the pack's
+   * (`FrontendPack.scene3d.nightLight`), NIGHT_AMBIENT_INTENSITY otherwise. */
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, nightAmbient = NIGHT_AMBIENT_INTENSITY) {
     this.scene = scene;
+    this.nightAmbient = nightAmbient;
 
     this.sky = new Sky();
     this.sky.scale.setScalar(SKY_RADIUS);
@@ -241,7 +246,7 @@ export class Lighting {
     this.sun.intensity = 2.6 * daylight;
     // Same window, inverted: the ambient floor ramps in exactly as the sun
     // ramps out, so there's no gap where neither is providing light.
-    this.moonlight.intensity = NIGHT_AMBIENT_INTENSITY * (1 - daylight);
+    this.moonlight.intensity = this.nightAmbient * (1 - daylight);
     this.sunDiscVisibility = daylight;
 
     this.sky.material.uniforms.sunPosition.value.copy(direction);

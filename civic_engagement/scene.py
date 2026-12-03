@@ -164,6 +164,7 @@ def current_scene(t: int = 0, team: str = DEFAULT_TEAM) -> SceneResponse:
         baseline_indicators=pack.indicator_values(evaluation([], uncontrollables), t),
         interventions=interventions,
         summaries={iv.id: summary for iv in interventions if (summary := pack.intervention_summary(iv))},
+        life=pack.life(scenario, t),
         uncontrollables=uncontrollables,
         revision=revision,
     )

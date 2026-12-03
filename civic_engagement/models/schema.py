@@ -310,6 +310,11 @@ class SceneResponse(BaseModel):
         description="Active (non-deleted) interventions, so the frontend can render one card per "
         "placed intervention without a second round trip"
     )
+    life: dict[str, Any] | None = Field(
+        default=None,
+        description="What the 3D view's life layer reads at year t (DomainPack.life): the pack's own "
+        "figures, by month say, which its frontend reads; None if the pack has none",
+    )
     summaries: dict[str, tuple[str, str]] = Field(
         default_factory=dict,
         description="What each placed card took or does, in Italian and English, by intervention id: "

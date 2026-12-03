@@ -5,7 +5,7 @@ import "./index.css";
 import { AccessGate } from "./AccessGate";
 import { registerPack, type FrontendPack } from "./pack";
 
-export type { FrontendPack, Pair } from "./pack";
+export type { FrontendPack, Pair, SceneOverlay } from "./pack";
 export type { MapElementLayer, MapLayerHelpers } from "./map/layers";
 export type { IconShape } from "./ui/cardIconShapes";
 export type { ExpressionSpecification } from "maplibre-gl";
@@ -26,6 +26,7 @@ export { FLAT_TERRAIN, type Terrain } from "./three/terrain";
 export type { ForestTree, TreeKind, TreeSource } from "./three/builders/forest";
 export { polygonRings } from "./three/geo";
 export { elementYaw } from "./three/hash";
-export { daylightFraction, type SunPosition } from "./three/sun";
+export { daylightFraction, type SeasonState, type SunPosition, type SunSetting } from "./three/sun";
+export type { GroundSeason } from "./three/snow";
 export { setLampIntensity, setLampLayout, setRealLamps } from "./three/lampLighting";
 export { readDebugParams } from "./debugParams";

@@ -27,6 +27,7 @@ import { daylightFraction } from "./sun";
 import { activePack } from "../pack";
 import type { CoverPaint } from "./builders/coverPaint";
 import { createTreeLod, disposeTreeLod, withBarkLod, withFoliageLod } from "./treeLod";
+import { addSnow, snowUniforms } from "./snow";
 
 export interface Surface {
   color: number;
@@ -179,6 +180,9 @@ export class MaterialLibrary {
    * `branches()` draw with: set every frame (see builders/vegetation.ts);
    * until it is, a tree is drawn whole. */
   readonly treeLod = createTreeLod();
+  /** The snow line every material with snow reads (see snow.ts): set for
+   * the date shown (see SceneBuilder.ts's `applySeason`). */
+  readonly snow = snowUniforms();
   private ground = new Map<string, GroundTextureSet>();
   // Facade materials are cached (and shared across every building of that
   // colour) by `color`, same as everything else in `cache` — but their
@@ -274,9 +278,15 @@ export class MaterialLibrary {
   /** The terrain with the covers painted on it (see builders/coverPaint.ts):
    * the colour from the covers' texture, the grain from the ground detail
    * texture's brightness (at its real scale), its relief and roughness as
-   * the bare ground's. A material of its own, for one scene: the caller
-   * disposes of it. */
-  paintedTerrain(paint: CoverPaint): THREE.MeshStandardMaterial {
+   * the bare ground's; the seasonal covers tinted (`setTints`) and snow
+   * above the line (see snow.ts). A material of its own, for one scene: the
+   * caller disposes of it. */
+  paintedTerrain(paint: CoverPaint): {
+    material: THREE.MeshStandardMaterial;
+    /** The seasonal covers' tints, by cover type: [colour as a surface's,
+     * amount]; a type left out shows as painted. */
+    setTints: (tints: Record<string, [number, number]>) => void;
+  } {
     const surface = activePack().scene3d.terrainSurface ?? DEFAULT_TERRAIN;
     const material = this.surfaceMaterial({ ...surface, color: 0xffffff });
     material.side = THREE.DoubleSide;
@@ -290,7 +300,10 @@ export class MaterialLibrary {
       coverSize: { value: new THREE.Vector2(...paint.size) },
       // The detail texture's mean brightness: grain only, not its colour.
       detailMean: { value: luminance(meanColor(material.map)) },
+      seasonMask: { value: paint.seasonMask },
+      seasonTints: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 0, 0)) },
     };
+    const seasonal = paint.seasonMask !== null;
     const previous = material.onBeforeCompile.bind(material);
     const previousKey = material.customProgramCacheKey.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
@@ -303,7 +316,10 @@ export class MaterialLibrary {
           "#include <begin_vertex>\n  vCoverUv = ((modelMatrix * vec4(transformed, 1.0)).xz - coverOrigin) / coverSize;"
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform sampler2D coverMap;\nuniform float detailMean;\nvarying vec2 vCoverUv;")
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform sampler2D coverMap;\nuniform sampler2D seasonMask;\nuniform vec4 seasonTints[3];\nuniform float detailMean;\nvarying vec2 vCoverUv;"
+        )
         .replace(
           "#include <map_fragment>",
           [
@@ -311,12 +327,36 @@ export class MaterialLibrary {
             "  #ifdef USE_MAP",
             "    grain = dot(texture2D(map, vMapUv).rgb, vec3(0.2126, 0.7152, 0.0722)) / detailMean;",
             "  #endif",
-            "  diffuseColor.rgb *= texture2D(coverMap, vCoverUv).rgb * grain;",
+            "  vec3 cover = texture2D(coverMap, vCoverUv).rgb;",
+            seasonal
+              ? [
+                  "  vec3 seasonal = texture2D(seasonMask, vCoverUv).rgb;",
+                  "  cover = mix(cover, seasonTints[0].rgb, seasonal.r * seasonTints[0].a);",
+                  "  cover = mix(cover, seasonTints[1].rgb, seasonal.g * seasonTints[1].a);",
+                  "  cover = mix(cover, seasonTints[2].rgb, seasonal.b * seasonTints[2].a);",
+                ].join("\n")
+              : "",
+            "  diffuseColor.rgb *= cover * grain;",
           ].join("\n")
         );
     };
-    material.customProgramCacheKey = () => `${previousKey()}|painted-terrain`;
-    return material;
+    material.customProgramCacheKey = () => `${previousKey()}|painted-terrain:${seasonal}`;
+    addSnow(material, this.snow, { ground: true });
+    const surfaces = activePack().scene3d.coverSurfaces;
+    const setTints = (tints: Record<string, [number, number]>) => {
+      paint.seasonal.forEach((type, i) => {
+        const tint = tints[type];
+        const target = uniforms.seasonTints.value[i];
+        if (!tint) {
+          target.w = 0;
+          return;
+        }
+        // As the cover is painted: its colour times its texture's mean.
+        const color = this.averageColor({ ...(surfaces[type] ?? { roughness: 1 }), color: tint[0] });
+        target.set(color.r, color.g, color.b, tint[1]);
+      });
+    };
+    return { material, setTints };
   }
 
   path(material: string): THREE.MeshStandardMaterial {

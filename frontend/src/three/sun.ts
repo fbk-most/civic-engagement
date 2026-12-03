@@ -145,13 +145,18 @@ export function autumnMix(month: number): number {
 export interface SeasonState {
   leafDensity: number;
   autumnMix: number;
+  /** The date and hour shown: what the pack's season (snow, meadows) and
+   * its parts (FrontendPack.scene3d) read. */
+  when: SunSetting;
 }
 
-/** Bundles both season curves for a given month — the single value
- * `View3D.tsx` computes once from `sunSetting.month` and threads down
- * through `Viewer`/`SceneBuilder` to `builders/vegetation.ts`. */
-export function seasonState(month: number): SeasonState {
-  return { leafDensity: leafDensity(month), autumnMix: autumnMix(month) };
+/** Both season curves for a date, read between the months by its day, and
+ * the date itself — the single value `View3D.tsx` computes from the sun
+ * setting and threads down through `Viewer`/`SceneBuilder` to the trees,
+ * the ground and the pack's parts. */
+export function seasonState(when: SunSetting): SeasonState {
+  const month = when.month + (when.day - 1) / daysInMonth(when.month, CURRENT_YEAR);
+  return { leafDensity: leafDensity(month), autumnMix: autumnMix(month), when };
 }
 
 export function sunPosition(setting: SunSetting, year: number, lat: number, lng: number): SunPosition {

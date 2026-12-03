@@ -3,12 +3,22 @@ import type { MapElementLayer } from "./map/layers";
 import type { Surface } from "./three/materials";
 import type { TreeSource } from "./three/builders/forest";
 import type { PartBuilder } from "./three/parts";
+import type { GroundSeason } from "./three/snow";
+import type { SunSetting } from "./three/sun";
 import type { IconShape } from "./ui/cardIconShapes";
 
 /** The frontend side of a domain pack (see civic_engagement/domain.py for
  * the backend's): what the core's interface needs from the domain. Each
  * pack's app passes its own to `startApp`, which registers it before
  * anything renders; modules outside React read it with `activePack()`. */
+/** A layer of the pack's parts in the 3D view (FrontendPack.scene3d.overlays). */
+export interface SceneOverlay {
+  id: string;
+  label: Pair;
+  title?: Pair;
+  on?: boolean;
+}
+
 export interface FrontendPack {
   id: string;
   /** The app's name, e.g. in the window title. */
@@ -65,6 +75,22 @@ export interface FrontendPack {
      * the thousand, drawn plainly (see three/builders/forest.ts), beside the
      * scene's own trees, which are elements. */
     treeSource?: TreeSource;
+    /** The ground on a date (and hour): where the snow lies, how the
+     * seasonal covers look. `life` is the scene's (SceneResponse.life).
+     * Asked on every change of the date shown, so cheap. None: no snow, the
+     * covers as painted. See three/snow.ts. */
+    season?: (when: SunSetting, life: Record<string, unknown> | null) => GroundSeason;
+    /** Up to three painted cover types whose colour the date changes
+     * (`GroundSeason.coverTints`): a meadow green, mown, dry. */
+    seasonalCovers?: string[];
+    /** How bright the night is, the ambient floor once the sun has set
+     * (see three/Lighting.ts): a valley seen from far needs more than a
+     * square under its streetlights. The core's default otherwise. */
+    nightLight?: number;
+    /** Layers of the pack's parts the viewer can show or hide, each a
+     * button in the 3D view (a part says which is its: `ScenePart.overlay`).
+     * `on`: shown at first (default true). */
+    overlays?: SceneOverlay[];
     /** Cover types drawn as animated water rather than flat ground. */
     waterCoverTypes: string[];
     /** The pack's own parts of the scene, built after the core's ground,

@@ -91,6 +91,13 @@ class DomainPack(ABC):
     def indicator_values(self, evaluation: Any, t: int) -> IndicatorValues:
         """Every indicator but the deferred ones, at year t."""
 
+    def life(self, evaluation: Any, t: int) -> dict[str, Any] | None:
+        """What the 3D view's life layer reads at year t: the pack's own
+        figures (the months' guests, the dwellings occupied...), which its
+        frontend reads (FrontendPack.scene3d.season and parts). None by
+        default."""
+        return None
+
     def refused_intervention(self, intervention: InterventionCreate) -> tuple[str, str] | None:
         """Why the pack refuses a card about to be placed, or its new
         parameters (say, a card for houses on a barn): in Italian and in

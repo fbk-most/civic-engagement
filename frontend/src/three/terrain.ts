@@ -23,6 +23,9 @@ export interface Terrain {
   normalAt: (x: number, z: number) => [number, number, number];
   minHeight: number;
   maxHeight: number;
+  /** Metres above sea level of the local frame's y = 0 (the grid's lowest
+   * point); 0 on a flat site. */
+  baseElevationM: number;
   /** The grid, in the local frame (shifted to this site's anchor). */
   grid: LocalGrid | null;
 }
@@ -45,6 +48,7 @@ export const FLAT_TERRAIN: Terrain = {
   normalAt: () => UP,
   minHeight: 0,
   maxHeight: 0,
+  baseElevationM: 0,
   grid: null,
 };
 
@@ -78,7 +82,7 @@ export function terrainFromGrid(response: TerrainGrid, anchor: GeoAnchor, scale 
     const length = Math.hypot(nx, 1, nz);
     return [nx / length, 1 / length, nz / length];
   };
-  return { flat: false, heightAt, normalAt, minHeight: 0, maxHeight, grid };
+  return { flat: false, heightAt, normalAt, minHeight: 0, maxHeight, baseElevationM: response.base_elevation_m, grid };
 }
 
 /** The grid's triangulated surface; past its edge, the edge's height. */

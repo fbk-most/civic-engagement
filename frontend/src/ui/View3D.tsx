@@ -107,6 +107,18 @@ export function View3D({
   const hasLife = activePack().features.life;
   const [lifeMode, setLifeMode] = useState<LifeMode>(hasLife ? (initialLifeMode ?? "live") : "off");
   const [urlCopied, setUrlCopied] = useState(false);
+  // The pack's overlays (FrontendPack.scene3d.overlays), each shown or not.
+  const overlays = activePack().scene3d.overlays ?? [];
+  const [hiddenOverlays, setHiddenOverlays] = useState<ReadonlySet<string>>(
+    () => new Set(overlays.filter((o) => o.on === false).map((o) => o.id))
+  );
+  function toggleOverlay(id: string) {
+    setHiddenOverlays((hidden) => {
+      const next = new Set(hidden);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
   const viewerRef = useRef<ViewerHandle>(null);
   const miniMapRef = useRef<MiniMapHandle>(null);
   // Tracks orbiting/walking, unlike `pose` (only the originally *placed*
@@ -134,7 +146,7 @@ export function View3D({
   // Memoized (not recomputed inline in the JSX below) so Viewer's rebuild
   // effect — which depends on this object by reference — doesn't fire on
   // every unrelated re-render, only when the month actually changes.
-  const season = useMemo(() => seasonState(sunSetting.month), [sunSetting.month]);
+  const season = useMemo(() => seasonState(sunSetting), [sunSetting]);
 
   const activity = crowdActivity(sunSetting, sun.altitudeDeg);
   // Half-hour steps, like the activity level's: dragging the hour slider
@@ -195,6 +207,7 @@ export function View3D({
         active={active}
         sun={sun}
         season={season}
+        hiddenOverlays={hiddenOverlays}
         pose={pose}
         t={scene?.t ?? 0}
         onViewChange={handleViewChange}
@@ -241,6 +254,22 @@ export function View3D({
                 onClick={() => setLifeMode(mode)}
               >
                 {LIFE_LABELS[mode].label()}
+              </button>
+            ))}
+          </div>
+        </div>}
+        {overlays.length > 0 && <div className="view-3d__life" role="group" aria-label={tr("Livelli", "Layers")}>
+          <span>{tr("Livelli", "Layers")}</span>
+          <div>
+            {overlays.map((overlay) => (
+              <button
+                key={overlay.id}
+                type="button"
+                aria-pressed={!hiddenOverlays.has(overlay.id)}
+                title={overlay.title && tr(...overlay.title)}
+                onClick={() => toggleOverlay(overlay.id)}
+              >
+                {tr(...overlay.label)}
               </button>
             ))}
           </div>

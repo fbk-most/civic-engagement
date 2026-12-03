@@ -155,3 +155,10 @@ def test_the_scene_says_what_each_card_took(client):
     scene = client.get("/api/scene").json()
     mural = next(iv for iv in scene["interventions"] if iv["card_type"] == "mural")
     assert scene["summaries"] == {mural["id"]: ["Edifici: 1", "Buildings: 1"]}
+
+
+def test_the_scene_carries_the_pack_s_life_figures(client, monkeypatch):
+    # None by default: the toy pack has no life layer.
+    assert client.get("/api/scene").json()["life"] is None
+    monkeypatch.setattr(type(active_pack()), "life", lambda self, evaluation, t: {"t": t, "months": [1, 2]})
+    assert client.get("/api/scene?t=3").json()["life"] == {"t": 3, "months": [1, 2]}

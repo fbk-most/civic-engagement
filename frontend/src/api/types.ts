@@ -143,6 +143,9 @@ export interface SceneResponse extends BaselineScene {
   /** What each placed card took or does, [Italian, English], by
    * intervention id: the pack's, for the cards it says something of. */
   summaries?: Record<string, [string, string]>;
+  /** What the 3D view's life layer reads at year t: the pack's own figures
+   * (DomainPack.life), which its frontend reads; null if it has none. */
+  life?: Record<string, unknown> | null;
   /** Every uncontrollable's value, the scene's and its baseline's; empty
    * with a pack that declares none. */
   uncontrollables: Uncontrollables;
