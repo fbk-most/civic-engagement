@@ -752,8 +752,8 @@ export function Viewer({
       // What the trees' detail by distance is worked out from (treeLod.ts).
       if (materialsRef.current) materialsRef.current.treeLod.viewHeightPx = renderer.domElement.height;
       for (const part of builtRef.current?.parts ?? []) part.frame?.(camera, clock.elapsedTime);
-      if (placardsRef.current) facePlacards(placardsRef.current, camera);
-      if (notePlacardsRef.current) facePlacards(notePlacardsRef.current, camera);
+      if (placardsRef.current) facePlacards(placardsRef.current, camera, renderer.domElement.clientHeight);
+      if (notePlacardsRef.current) facePlacards(notePlacardsRef.current, camera, renderer.domElement.clientHeight);
       const ground = builtRef.current?.terrain.heightAt(camera.position.x, camera.position.z) ?? 0;
       thermalOverlay.setViewHeight(camera.position.y - ground);
       if (walk.isLocked) reportHere(performance.now());

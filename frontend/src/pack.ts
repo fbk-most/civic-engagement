@@ -85,6 +85,10 @@ export interface FrontendPack {
      * of three/viewSettings.ts's `SPLIT_DEFAULTS` changed (the URL's
      * testing parameters still win). */
     split?: Partial<View3DSettings>;
+    /** The felt temperature drawn on the 3D ground too, not only on the
+     * map (default true). Off, the 3D view's thermal panel keeps its
+     * figures, without the map switch. */
+    thermalOverlay?: boolean;
   };
 }
 

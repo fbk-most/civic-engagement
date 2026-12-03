@@ -305,6 +305,10 @@ function App() {
   const [thermalPanelOpenChosen, setThermalPanelOpen] = useState(initialDebugParams.thermal && features.thermal);
   const thermalOn = thermalOnChosen && thermalAllowed;
   const thermalPanelOpen = thermalPanelOpenChosen && thermalAllowed;
+  // Whether the field may be drawn in the 3D view too (the pack's choice);
+  // the switch stays as it was for the map.
+  const thermalOverlay3d = activePack().scene3d.thermalOverlay !== false;
+  const fieldDrawnHere = tab !== "3d" || thermalOverlay3d;
   const [thermalFailed, setThermalFailed] = useState(false);
   const [thermalReading, setThermalReading] = useState<ThermalReading>(null);
   // How the 3D view's crowd fares in the felt temperature (see Viewer).
@@ -1172,17 +1176,8 @@ function App() {
                   )}
                 </div>
               )}
-              {shown("legend") && <MapLegend />}
-              {shown("export") && !comparison && (
-                <button
-                  type="button"
-                  className="map-download"
-                  onClick={downloadMapImage}
-                  title={tr("Scarica la mappa come immagine", "Download the map as an image")}
-                >
-                  {tr("Scarica immagine", "Download image")}
-                </button>
-              )}
+              {/* Not comparing, the legend is in the right rail, under its panels. */}
+              {shown("legend") && comparison && <MapLegend />}
             </>
           )}
           {tab === "3d" && comparison && (
@@ -1224,7 +1219,7 @@ function App() {
               onSelectNote={notes.select}
               sunSetting={sunSetting}
               onSunSettingChange={changeSunSetting}
-              thermal={thermalShown}
+              thermal={thermalOverlay3d ? thermalShown : null}
               onThermalReading={setThermalReading}
               comfortField={comfortHeld}
               onCrowdExposure={setCrowdExposure}
@@ -1249,14 +1244,14 @@ function App() {
                 <ThermalPanel
                   open={thermalPanelOpen}
                   onOpenChange={setThermalPanelOpen}
-                  fieldShown={thermalOn}
-                  onFieldShownChange={setThermalOn}
+                  fieldShown={thermalOn && fieldDrawnHere}
+                  onFieldShownChange={fieldDrawnHere ? setThermalOn : undefined}
                   field={panelField}
                   loading={thermalLoading}
                   failed={thermalFailed}
                   hour={sunSetting.hour}
                   onHourChange={(hour) => changeSunSetting({ ...sunSetting, hour })}
-                  reading={thermalOn ? thermalReading : null}
+                  reading={thermalOn && fieldDrawnHere ? thermalReading : null}
                   crowd={tab === "3d" ? crowdExposure : null}
                   curve={curveShown}
                 />
@@ -1305,6 +1300,23 @@ function App() {
                   onEnable={canEditInterventions ? () => handleToggleIntervention(selectedIntervention.id, true) : undefined}
                   onClose={() => setSelectedInterventionId(null)}
                 />
+              )}
+              {/* Last, at the bottom: the panels above give way to it, so
+                  they never cover it. */}
+              {tab === "2d" && (shown("legend") || shown("export")) && (
+                <div className="right-rail__map-tools">
+                  {shown("legend") && <MapLegend />}
+                  {shown("export") && (
+                    <button
+                      type="button"
+                      className="map-download"
+                      onClick={downloadMapImage}
+                      title={tr("Scarica la mappa come immagine", "Download the map as an image")}
+                    >
+                      {tr("Scarica immagine", "Download image")}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

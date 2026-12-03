@@ -564,16 +564,59 @@
   border-radius: 8px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
   width: 240px;
+  /* At its own height (one category open), up to half the rail, scrolling
+     beyond; the intervention list below takes the rest and scrolls on its
+     own, rather than the rail scrolling as a whole. */
+  flex-shrink: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #b7b2a8 transparent;
+}
+
+/* A category's header: opens it (and closes the one open). */
+.card-palette__category-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  color: #666;
+}
+
+.card-palette__category-label[aria-expanded="true"] {
+  color: var(--card-color);
+}
+
+.card-palette__category-marker {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--card-color);
   flex-shrink: 0;
 }
 
+.card-palette__category-name {
+  flex: 1;
+}
 
-.card-palette__category-label {
-  margin: 0 0 6px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #777;
+.card-palette__category-count {
+  font-weight: 400;
+  color: #999;
+}
+
+.card-palette__category .card-palette__row {
+  margin: 4px 0 6px;
 }
 
 .card-palette__row {
@@ -585,10 +628,12 @@
 /* Bottom-right (above MapLibre's attribution), opening upwards: the one
    corner of the 2D view with nothing else in it — bottom-left collides with
    the year slider once expanded. */
+/* At the bottom of the right rail (.right-rail__map-tools); on its own,
+   bottom right, over a comparison. */
 .map-legend {
   position: absolute;
   right: 12px;
-  bottom: 40px;
+  bottom: 12px;
   z-index: 1;
   background: rgba(255, 255, 255, 0.95);
   padding: 10px 12px;
@@ -599,10 +644,6 @@
 
 /* "Scarica immagine" on the map, under the legend: like the 3D view's tools. */
 .map-download {
-  position: absolute;
-  right: 12px;
-  bottom: 8px;
-  z-index: 1;
   border: none;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.55);
@@ -752,6 +793,37 @@
   max-height: 45%;
 }
 
+/* A form squeezed by the panels around it scrolls, rather than spilling
+   its buttons over the legend. */
+.right-rail > .param-form {
+  overflow-y: auto;
+}
+
+/* The legend and the image download, at the bottom of the right rail. */
+.right-rail > .right-rail__map-tools {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-height: 50%;
+  pointer-events: none;
+}
+
+.right-rail__map-tools > * {
+  pointer-events: auto;
+}
+
+.right-rail__map-tools .map-legend {
+  position: static;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.right-rail__map-tools .map-download {
+  flex-shrink: 0;
+}
+
 .param-form {
   z-index: 2;
   display: flex;
@@ -826,7 +898,7 @@
      height the left rail has left and scrolls within it, rather than pushing
      the map tools off the bottom. */
   flex-shrink: 1;
-  min-height: 120px;
+  min-height: 0;
   overflow-y: auto;
   /* A native scrollbar can be easy to miss (thin/auto-hiding on some
      platforms); make it an obvious, always-visible affordance instead. */

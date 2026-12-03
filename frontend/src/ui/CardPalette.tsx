@@ -12,12 +12,19 @@ interface Props {
   initiallyCollapsed?: boolean;
 }
 
+/** The cards, by category, at most one category open at a time (its
+ * header closes it again): all of them open
+ * would push the panels below off the rail. */
 export function CardPalette({ cards, selected, onSelect, initiallyCollapsed = false }: Props) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   // In the pack's order of the categories.
   const byCategory = activePack()
     .cardCategories.map(({ id, color }) => ({ category: id, color, cards: cards.filter((c) => c.category === id) }))
     .filter((group) => group.cards.length > 0);
+  // The selected card's category, else the one last opened (null: all
+  // closed), else at first the first.
+  const [opened, setOpened] = useState<string | null | undefined>(undefined);
+  const open = selected?.category ?? (opened === undefined ? byCategory[0]?.category : opened);
 
   return (
     <div className="card-palette">
@@ -26,9 +33,24 @@ export function CardPalette({ cards, selected, onSelect, initiallyCollapsed = fa
         <span className="panel-header__chevron">{collapsed ? "▸" : "▾"}</span>
       </button>
       {!collapsed && byCategory.map(({ category, color, cards: categoryCards }) => (
-        <div key={category} className="card-palette__category">
-          <h4 className="card-palette__category-label">{cardCategoryLabel(category)}</h4>
-          <div className="card-palette__row">
+        <div key={category} className="card-palette__category" style={{ "--card-color": color } as CSSProperties}>
+          <button
+            type="button"
+            className="card-palette__category-label"
+            aria-expanded={category === open}
+            onClick={() => {
+              // Opening another category, or closing this one, lets go of
+              // the card picked in it.
+              if (selected) onSelect(null);
+              setOpened(category === open ? null : category);
+            }}
+          >
+            <span className="card-palette__category-marker" />
+            <span className="card-palette__category-name">{cardCategoryLabel(category)}</span>
+            <span className="card-palette__category-count">{categoryCards.length}</span>
+            <span className="panel-header__chevron">{category === open ? "▾" : "▸"}</span>
+          </button>
+          {category === open && <div className="card-palette__row">
             {categoryCards.map((card) => (
               <button
                 key={card.card_type}
@@ -45,7 +67,7 @@ export function CardPalette({ cards, selected, onSelect, initiallyCollapsed = fa
                 <span className="card-button__label">{cardLabel(card)}</span>
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       ))}
     </div>
