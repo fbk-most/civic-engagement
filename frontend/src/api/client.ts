@@ -210,8 +210,10 @@ export function fetchIndicatorSeries(scenario: string | null = null): Promise<In
   return getJson(`/api/indicators/series${scenario === null ? "" : `?scenario=${encodeURIComponent(scenario)}`}`);
 }
 
-export function fetchThermalField(t: number, month: number, day: number, asIs: boolean): Promise<ThermalFieldResponse> {
-  return getJson(`/api/thermal-field?t=${t}&month=${month}&day=${day}${asIs ? "&as_is=true" : ""}`);
+export function fetchThermalField(
+  t: number, month: number, day: number, asIs: boolean, scenario: string | null = null
+): Promise<ThermalFieldResponse> {
+  return getJson(`/api/thermal-field?t=${t}&month=${month}&day=${day}${asIs ? "&as_is=true" : ""}${scenarioParam(scenario)}`);
 }
 
 export async function createIntervention(data: InterventionCreate, t: number = 0): Promise<SceneResponse> {

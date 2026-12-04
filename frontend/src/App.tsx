@@ -50,6 +50,7 @@ import { KpiPanel } from "./ui/KpiPanel";
 import { InterventionsToggle } from "./ui/InterventionsToggle";
 import { InterventionList } from "./ui/InterventionList";
 import { TreeIdentityCard } from "./ui/TreeIdentityCard";
+import { ElementInfoCard } from "./ui/ElementInfoCard";
 import { MapLegend } from "./ui/MapLegend";
 import { InterventionInfoCard } from "./ui/InterventionInfoCard";
 import { downloadCanvas, imageFileName } from "./imageExport";
@@ -68,9 +69,10 @@ import { LangSwitch } from "./ui/LangSwitch";
 import { TempSwitch } from "./ui/TempSwitch";
 import { ScenarioMenu } from "./ui/ScenarioMenu";
 import { ComparisonPicker } from "./ui/ComparisonPicker";
+import { SavedScenarioPicker } from "./ui/SavedScenarioPicker";
 import { ComparisonView } from "./ui/ComparisonView";
 import { ComparisonView3D } from "./ui/ComparisonView3D";
-import { initialCompared, keptCompared, sourceKey, sourceLabel, type Compared, type ComparedSource, type Side } from "./comparison";
+import { initialCompared, keptCompared, shownSaved, sourceKey, sourceLabel, type Compared, type ComparedSource, type Side } from "./comparison";
 import { TeamBadge } from "./ui/TeamBadge";
 import { can, useAccess } from "./access";
 import { panelShown, resolveView, tabAfter, viewInterventionMode, viewTabs } from "./views";
@@ -97,8 +99,11 @@ const FIELD_CACHE_SIZE = 16;
 const fieldCache = new Map<string, ThermalField>();
 const FIELD_REQUEST_DELAY_MS = 250;
 
-function fieldKey(t: number, month: number, day: number, asIs: boolean, interventionsKey: string): string {
-  return JSON.stringify([t, month, day, asIs, asIs ? "" : interventionsKey]);
+/** A field's key: its year, day and variant, and, with the interventions,
+ * their cards and the scenario they come from (null, the team's scene; see
+ * `sceneSource`). Read back by the fetch (`JSON.parse`). */
+function fieldKey(t: number, month: number, day: number, asIs: boolean, interventionsKey: string, scenario: string | null): string {
+  return JSON.stringify([t, month, day, asIs, asIs ? "" : interventionsKey, asIs ? null : scenario]);
 }
 
 // The KPI panel's deferred indicators fetched so far, by year and cards.
@@ -129,8 +134,10 @@ interface DailyCurve {
   key: string;
 }
 
-function fetchFieldIntoCache(key: string, t: number, month: number, day: number, asIs: boolean): Promise<void> {
-  return fetchThermalField(t, month, day, asIs).then((response) => {
+function fetchFieldIntoCache(
+  key: string, t: number, month: number, day: number, asIs: boolean, scenario: string | null
+): Promise<void> {
+  return fetchThermalField(t, month, day, asIs, scenario).then((response) => {
     fieldCache.set(key, decodeField(response));
     if (fieldCache.size > FIELD_CACHE_SIZE) fieldCache.delete(fieldCache.keys().next().value!);
   });
@@ -179,7 +186,7 @@ function App() {
   );
   // Each panel: the view has it and, for the controls of a change, the
   // role and the phase allow it.
-  const shown = (panel: Panel) => panelShown(screenView, panel, me.operations);
+  const shown = (panel: Panel) => panelShown(screenView, panel, me.operations, me.role);
   // Placing cards, and changing or removing those placed.
   const canPlace = shown("cards");
   // The phase this window's controls follow, for the revision check below.
@@ -216,10 +223,10 @@ function App() {
   // The backend can't save changes any more (see the revision check below).
   const [restartNeeded, setRestartNeeded] = useState(false);
   const noticeTimerRef = useRef<number | undefined>(undefined);
-  const showNotice = useCallback((message: string) => {
+  const showNotice = useCallback((message: string, ms: number = NOTICE_MS) => {
     setNotice(message);
     window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), ms);
   }, []);
   // A change refused by the team's phase: it changed since this window
   // last asked. Says so, and asks again (the controls follow).
@@ -238,6 +245,19 @@ function App() {
   // until the scenarios to choose from are first read.
   const [compared, setCompared] = useState<Compared | null>(null);
   const [scenarios, setScenarios] = useState<ScenarioInfo[]>([]);
+  // A view of the team's saved scenarios (the `savedScenarios` panel): the
+  // one shown, null until read (or if none saved). What every read of the
+  // scene asks for (`source`), and what the scene shown came from
+  // (`sceneSource`): the felt temperature, the key indicators and the
+  // image's name follow the latter, so a scenario being switched to isn't
+  // mixed with the scene still shown. Null: the team's own scene.
+  const [shownScenario, setShownScenario] = useState<string | null>(null);
+  const showingSaved = views !== null && shown("savedScenarios");
+  const source = showingSaved ? shownScenario : null;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  const [sceneSource, setSceneSource] = useState<string | null>(null);
+  const sceneSourceRef = useRef<string | null>(null);
   // Null until known (flat if the site has no terrain grid). The ref is for
   // the tab switches' camera carry-over, which read it outside React.
   const [terrain, setTerrain] = useState<Terrain | null>(null);
@@ -251,16 +271,21 @@ function App() {
   const [chosenInterventionMode, setInterventionMode] = useState<InterventionDisplayMode>(
     initialDebugParams.interventionMode ?? "simulated"
   );
-  const interventionMode = viewInterventionMode(screenView, chosenInterventionMode);
+  // Showing the saved scenarios but none yet (or none saved): the site as
+  // it is, never the team's own scene.
+  const interventionMode = showingSaved && sceneSource === null ? "hidden" : viewInterventionMode(screenView, chosenInterventionMode);
   const [selectedInterventionId, setSelectedInterventionId] = useState<string | null>(null);
   const [selectedTreeElementId, setSelectedTreeElementId] = useState<string | null>(null);
   const [replantTargetId, setReplantTargetId] = useState<string | null>(null);
+  // An existing thing on the map whose info card is open (FrontendPack.info).
+  const [infoTarget, setInfoTarget] = useState<{ kind: "element" | "cover"; id: string } | null>(null);
   const [tab, setTab] = useState<AppView>(initialDebugParams.viewerOpen ? "3d" : "2d");
   // The 3D view is only created the first time its tab is opened (no point
   // building trees nobody looks at), then kept alive across tab switches.
   const [view3dMounted, setView3dMounted] = useState(tab === "3d");
   // The team's notes (notes/): opening one, or adding one, closes the rest.
   const closeForNotes = useCallback(() => {
+    setInfoTarget(null);
     setSelectedCard(null);
     setPendingGeometry(null);
     setReplantTargetId(null);
@@ -281,7 +306,11 @@ function App() {
   const notesRef = useRef(notes);
   notesRef.current = notes;
   useEffect(() => {
-    if (selectedCard || selectedInterventionId || selectedTreeElementId) notesRef.current.select(null);
+    if (selectedCard || selectedInterventionId || selectedTreeElementId || infoTarget) notesRef.current.select(null);
+  }, [selectedCard, selectedInterventionId, selectedTreeElementId, infoTarget]);
+  // Anything else picked closes an info card.
+  useEffect(() => {
+    if (selectedCard || selectedInterventionId || selectedTreeElementId) setInfoTarget(null);
   }, [selectedCard, selectedInterventionId, selectedTreeElementId]);
   const [cameraPose, setCameraPose] = useState<CameraPose | null>(initialDebugParams.pose);
   // Keeping the map and the 3D view on the same framing across tab switches
@@ -305,6 +334,10 @@ function App() {
   const [thermalPanelOpenChosen, setThermalPanelOpen] = useState(initialDebugParams.thermal && features.thermal);
   const thermalOn = thermalOnChosen && thermalAllowed;
   const thermalPanelOpen = thermalPanelOpenChosen && thermalAllowed;
+  // Whether the field may be drawn in the 3D view too (the pack's choice);
+  // the switch stays as it was for the map.
+  const thermalOverlay3d = activePack().scene3d.thermalOverlay !== false;
+  const fieldDrawnHere = tab !== "3d" || thermalOverlay3d;
   const [thermalFailed, setThermalFailed] = useState(false);
   const [thermalReading, setThermalReading] = useState<ThermalReading>(null);
   // How the 3D view's crowd fares in the felt temperature (see Viewer).
@@ -318,7 +351,10 @@ function App() {
    * loaded (changed here or from another window), "corrente" otherwise. */
   function imageName(view: "2d" | "3d"): string {
     const current = sceneRef.current;
-    const scenario = loadedScenario && current && cardsKey(current.interventions) === loadedScenario.cards ? loadedScenario.name : null;
+    const shownSavedName = sceneSourceRef.current === null ? null : sourceLabel(sceneSourceRef.current, scenarios, "");
+    const scenario =
+      shownSavedName ??
+      (loadedScenario && current && cardsKey(current.interventions) === loadedScenario.cards ? loadedScenario.name : null);
     return imageFileName({ site: current?.site_id ?? "site", team: access.me.team.id, scenario, year: CURRENT_YEAR + t, view });
   }
 
@@ -342,8 +378,11 @@ function App() {
     renderScene(map, newScene, mode, cardsRef.current);
     setCameraView(map, mapWedgeRef.current);
   }
-  function applyScene(newScene: SceneResponse) {
+  /** Shows a scene: the team's (`from` null), or a saved scenario's. */
+  function applyScene(newScene: SceneResponse, from: string | null = null) {
     sceneRef.current = newScene;
+    sceneSourceRef.current = from;
+    setSceneSource(from);
     setScene(newScene);
     // The request's wait ends once React has applied the scene (below), so
     // that what it sets off (a 3D build) is already pending by then.
@@ -498,6 +537,46 @@ function App() {
       };
       for (const layerId of TREE_LAYERS) map.on("click", layerId, openTree);
 
+      // An existing thing's info card (FrontendPack.info), for the topmost
+      // thing under the click: only if that's an existing one, so a card
+      // placed over the lawn still opens the card's form (the handlers
+      // above), and a bench on the lawn its own card, not the lawn's.
+      const info = activePack().info;
+      if (info) {
+        const infoLayers = mapLayers.filter((layer) => layer.types.some((type) => type in info.elements)).map((layer) => layer.id);
+        for (const layerId of infoLayers) {
+          map.on("mouseenter", layerId, () => {
+            map.getCanvas().style.cursor = "pointer";
+          });
+          map.on("mouseleave", layerId, () => {
+            map.getCanvas().style.cursor = "";
+          });
+        }
+        const clickable = [
+          ...new Set([...TREE_LAYERS, "intervention-markers-fill", ...SELECTABLE_LAYERS, ...infoLayers]),
+        ];
+        map.on("click", (e) => {
+          if (selectedCardRef.current || notesClaimClick(map, e)) return;
+          const layers = clickable.filter((id) => map.getLayer(id));
+          const top = map.queryRenderedFeatures(e.point, { layers })[0];
+          const props = top?.properties as
+            | { source?: string; elementId?: string; elementType?: string; coverId?: string; cover_type?: string }
+            | undefined;
+          if (!top || props?.source !== "baseline") return;
+          let target: { kind: "element" | "cover"; id: string } | null = null;
+          if (top.layer.id === "covers-fill") {
+            if (props.coverId && props.cover_type && info.covers[props.cover_type]) target = { kind: "cover", id: props.coverId };
+          } else if (props.elementId && props.elementType && info.elements[props.elementType]) {
+            target = { kind: "element", id: props.elementId };
+          }
+          if (!target) return;
+          setPendingGeometry(null);
+          setSelectedInterventionId(null);
+          setSelectedTreeElementId(null);
+          setInfoTarget(target);
+        });
+      }
+
       // The felt temperature under the pointer, while the layer is shown.
       map.on("mousemove", (e) => {
         const shown = thermalLayerRef.current;
@@ -523,11 +602,13 @@ function App() {
     setReplantTargetId(null);
   }, [canPlace]);
 
+  // Cards are drawn on the 2D map; in 3D, point cards are placed with a
+  // click on the ground (see handlePlaceAt), and the map stays idle.
   useEffect(() => {
     selectedCardRef.current = selectedCard;
     const draw = drawRef.current;
     if (!draw) return;
-    if (selectedCard) {
+    if (selectedCard && tab === "2d") {
       const mode = modeForPlacementRef.current[selectedCard.placement_type];
       if (mode) {
         draw.start();
@@ -536,7 +617,7 @@ function App() {
     } else {
       draw.stop();
     }
-  }, [selectedCard]);
+  }, [selectedCard, tab]);
 
   // Also when the cards arrive, maybe after the scene: the markers take
   // their colour from the card's category.
@@ -580,7 +661,7 @@ function App() {
   }, [tab]);
 
   // Not when comparing: the comparison has its own two (ComparisonView3D).
-  const comparingView = views !== null && panelShown(screenView, "compare", me.operations);
+  const comparingView = views !== null && panelShown(screenView, "compare", me.operations, me.role);
   useEffect(() => {
     if (tab === "3d" && !comparingView) setView3dMounted(true);
   }, [tab, comparingView]);
@@ -638,12 +719,32 @@ function App() {
       .then((list) => {
         setScenarios(list);
         setCompared((previous) => (previous === null ? initialCompared(list) : keptCompared(previous, list)));
+        setShownScenario((previous) => shownSaved(previous, list));
       })
       .catch(console.error);
   }, []);
   useEffect(() => {
-    if (comparing) refreshScenarios();
-  }, [comparing, tab, refreshScenarios]);
+    if (comparing || showingSaved) refreshScenarios();
+  }, [comparing, showingSaved, tab, refreshScenarios]);
+  // The scene asked for changed (another saved scenario, or back to the
+  // team's): fetched for the year shown, like a change of year.
+  useEffect(() => {
+    if (status !== "ready" || sceneSourceRef.current === source) return;
+    const requestSeq = ++timeRequestSeqRef.current;
+    timeline.begin("scene");
+    fetchScene(sceneRef.current?.t ?? 0, source)
+      .then((newScene) => {
+        if (requestSeq !== timeRequestSeqRef.current) {
+          timeline.end("scene");
+          return;
+        }
+        applyScene(newScene, source);
+      })
+      .catch((err) => {
+        console.error(err);
+        timeline.end("scene");
+      });
+  }, [status, source]);
   // Built at every render (the labels follow the language): the series are
   // fetched again only when a side's key changes.
   const comparedSource = (side: Side, chosen: Compared): ComparedSource => ({
@@ -653,6 +754,8 @@ function App() {
   });
   const comparison =
     comparing && compared !== null ? { a: comparedSource("a", compared), b: comparedSource("b", compared) } : undefined;
+  // A point card armed in the 3D view, waiting for a click on the ground.
+  const placing3d = tab === "3d" && !comparison && selectedCard?.placement_type === "point" && pendingGeometry === null;
   const thermalAsIs = interventionMode === "hidden";
   const crowdAsIs = interventionMode !== "simulated";
   const comfortWanted = view3dMounted && features.thermal;
@@ -671,21 +774,21 @@ function App() {
   ];
   const variantsKey = JSON.stringify(wantedVariants);
   const interventionsKey = useMemo(() => JSON.stringify(enabledInterventions), [enabledInterventions]);
-  const keyFor = (asIs: boolean) => fieldKey(t, sunSetting.month, sunSetting.day, asIs, interventionsKey);
+  const keyFor = (asIs: boolean) => fieldKey(t, sunSetting.month, sunSetting.day, asIs, interventionsKey, sceneSource);
 
   // The KPI panel's deferred indicators (the thermal ones), fetched apart
   // from the scene (two fields the rest of the scene needn't wait for) for
   // the scene shown; kept per year and set of cards, so going back to a year
   // is instant.
   const sceneT = scene?.t ?? null;
-  const kpiDeferredKey = sceneT === null ? null : JSON.stringify([sceneT, interventionsKey]);
+  const kpiDeferredKey = sceneT === null ? null : JSON.stringify([sceneT, interventionsKey, sceneSource]);
   const [, setKpiDeferredFetched] = useState(0);
   const kpiDeferred = kpiDeferredKey === null ? null : kpiDeferredCache.get(kpiDeferredKey) ?? null;
   useEffect(() => {
     if (kpiDeferredKey === null || sceneT === null || kpiDeferredCache.has(kpiDeferredKey)) return;
     let cancelled = false;
     timeline.begin("kpi");
-    fetchDeferredIndicators(sceneT)
+    fetchDeferredIndicators(sceneT, sceneSource)
       .then((result) => {
         kpiDeferredCache.set(kpiDeferredKey, result);
         if (kpiDeferredCache.size > KPI_DEFERRED_CACHE_SIZE) kpiDeferredCache.delete(kpiDeferredCache.keys().next().value!);
@@ -696,7 +799,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [kpiDeferredKey, sceneT]);
+  }, [kpiDeferredKey, sceneT, sceneSource]);
   // Bumped when a fetch lands, to render again with the cache's new entry.
   const [, setFieldsFetched] = useState(0);
   const thermalField = thermalOn || thermalPanelOpen ? fieldCache.get(keyFor(thermalAsIs)) ?? null : null;
@@ -713,7 +816,7 @@ function App() {
   // The daily curve, computed once all its fields are there; the last one
   // stays up (dimmed) while the next loads.
   const todayKey =
-    thermalPanelOpen && t > 0 ? fieldKey(0, sunSetting.month, sunSetting.day, true, interventionsKey) : null;
+    thermalPanelOpen && t > 0 ? fieldKey(0, sunSetting.month, sunSetting.day, true, interventionsKey, null) : null;
   const curveKeys = [...curveVariants.map(keyFor), ...(todayKey ? [todayKey] : [])];
   const curveFields = curveKeys.map((key) => fieldCache.get(key) ?? null);
   const curveReady = curveFields.length > 0 && curveFields.every((field) => field !== null);
@@ -796,14 +899,14 @@ function App() {
 
   useEffect(() => {
     if (status !== "ready" || missingKey === null) return;
-    const [kt, month, day, asIs] = JSON.parse(missingKey) as [number, number, number, boolean];
+    const [kt, month, day, asIs, , scenario] = JSON.parse(missingKey) as [number, number, number, boolean, string, string | null];
     setThermalFailed(false);
     // Asked for only once the year and date have settled: stepping through
     // days or dragging the year would otherwise queue one computation per
     // step on the backend, and the last one would come after all of them.
     // One variant at a time; the next is asked for once this one lands.
     const timer = setTimeout(() => {
-      fetchFieldIntoCache(missingKey, kt, month, day, asIs)
+      fetchFieldIntoCache(missingKey, kt, month, day, asIs, scenario)
         .then(() => setFieldsFetched((n) => n + 1))
         .catch((err) => {
           console.error(err);
@@ -827,9 +930,9 @@ function App() {
     (async () => {
       for (const asIs of JSON.parse(variantsKey) as boolean[]) {
         for (const next of ahead) {
-          const key = fieldKey(t, next.month, next.day, asIs, interventionsKey);
+          const key = fieldKey(t, next.month, next.day, asIs, interventionsKey, sceneSource);
           if (cancelled || fieldCache.has(key)) continue;
-          await fetchFieldIntoCache(key, t, next.month, next.day, asIs)
+          await fetchFieldIntoCache(key, t, next.month, next.day, asIs, asIs ? null : sceneSource)
             .then(() => setFieldsFetched((n) => n + 1))
             .catch(console.error);
         }
@@ -838,7 +941,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [status, haveWantedFields, t, month, day, variantsKey, interventionsKey]);
+  }, [status, haveWantedFields, t, month, day, variantsKey, interventionsKey, sceneSource]);
 
   const thermalLayer = useMemo(
     () => (thermalHeld ? layerAt(thermalHeld, sunSetting.hour) : null),
@@ -872,6 +975,12 @@ function App() {
   }, [scene, sunSetting, t]);
 
   function rearmDrawing() {
+    // In 3D, the card stays armed for the next click on the ground.
+    if (tab === "3d") {
+      setPendingGeometry(null);
+      setReplantTargetId(null);
+      return;
+    }
     // clear() throws if the instance is currently stopped (it is, after
     // "finish" paused it), so re-enable before clearing the drawn feature.
     drawRef.current?.start();
@@ -896,6 +1005,7 @@ function App() {
     setReplantTargetId(null);
     setSelectedInterventionId(null);
     setSelectedTreeElementId(null);
+    setInfoTarget(null);
     setTab(next);
   }
 
@@ -908,7 +1018,35 @@ function App() {
   function handleSelectCard(card: CardSpec | null) {
     setSelectedInterventionId(null);
     setSelectedTreeElementId(null);
+    setPendingGeometry(null);
     setSelectedCard(card);
+    // Lines and areas are drawn on the map: picked in 3D, the card goes
+    // there armed.
+    if (card && tab === "3d" && card.placement_type !== "point") {
+      setTab("2d");
+      showNotice(
+        tr(
+          "Linee e aree si disegnano sulla mappa 2D: la carta è pronta.",
+          "Lines and areas are drawn on the 2D map: the card is ready."
+        ),
+        2 * NOTICE_MS
+      );
+    }
+  }
+
+  /** A click on the 3D view's ground with a point card armed. */
+  function handlePlaceAt(at: [number, number] | null) {
+    if (!at) {
+      showNotice(tr("Scegli un punto sul terreno, non su un edificio.", "Pick a point on the ground, not on a building."));
+      return;
+    }
+    const point: GeoJSON.Point = { type: "Point", coordinates: at };
+    const current = sceneRef.current;
+    if (current?.boundary_status === "surveyed" && !withinBoundary(point, current.site_boundary)) {
+      showNotice(outsideMessage());
+      return;
+    }
+    setPendingGeometry(point);
   }
 
   function handleSelectIntervention(id: string | null) {
@@ -1009,13 +1147,14 @@ function App() {
     timeline.markInput("year");
     timeline.begin("scene");
     const requestSeq = ++timeRequestSeqRef.current;
-    fetchScene(newT)
+    const from = sourceRef.current;
+    fetchScene(newT, from)
       .then((newScene) => {
         if (requestSeq !== timeRequestSeqRef.current) {
           timeline.end("scene"); // superseded by a later drag step
           return;
         }
-        applyScene(newScene);
+        applyScene(newScene, from);
       })
       .catch((err) => {
         console.error(err);
@@ -1048,6 +1187,9 @@ function App() {
           // The manager moved the team to another phase: what may this window do now?
           if (phase !== phaseRef.current) refreshAccess();
           if (revision === shown.revision || sceneRef.current !== shown) return;
+          // A saved scenario, shown or on its way, doesn't change with the
+          // team's scene (and its fetch mustn't be superseded by this one).
+          if (sourceRef.current !== null || sceneSourceRef.current !== null) return;
           // Numbered like a year change, so a slider drag in the meantime wins.
           const requestSeq = ++timeRequestSeqRef.current;
           timeline.markInput("session changed elsewhere");
@@ -1083,6 +1225,20 @@ function App() {
     ? cards.find((c) => c.card_type === selectedIntervention.card_type) ?? null
     : null;
   const selectedTreeElement = scene?.elements.find((e) => e.id === selectedTreeElementId) ?? null;
+  // The info card's thing, and what the pack says of it (gone with a year
+  // that no longer has it).
+  const infoShown = (() => {
+    const info = activePack().info;
+    if (!infoTarget || !info || !scene) return null;
+    if (infoTarget.kind === "cover") {
+      const cover = scene.covers.find((c) => c.id === infoTarget.id);
+      const entry = cover && info.covers[cover.cover_type];
+      return entry ? { info: entry, properties: {} } : null;
+    }
+    const element = scene.elements.find((e) => e.id === infoTarget.id);
+    const entry = element && info.elements[element.type];
+    return entry ? { info: entry, properties: element.properties } : null;
+  })();
 
   // The panels wait for the view: none shown that it would hide.
   const ready = status === "ready" && views !== null;
@@ -1096,6 +1252,9 @@ function App() {
           )}
           {ready && comparing && compared !== null && (
             <ComparisonPicker scenarios={scenarios} compared={compared} onChange={setCompared} onRefresh={refreshScenarios} />
+          )}
+          {ready && showingSaved && (
+            <SavedScenarioPicker scenarios={scenarios} shown={shownScenario} onChange={setShownScenario} onRefresh={refreshScenarios} />
           )}
           {ready && scene && shown("scenarios") && (
             <ScenarioMenu
@@ -1130,7 +1289,11 @@ function App() {
           {tr("L'app deve essere riavviata", "The app needs restarting")}
         </div>
       )}
-      {notice && <div className={restartNeeded ? "map-notice map-notice--lower" : "map-notice"}>{notice}</div>}
+      {(notice || placing3d) && (
+        <div className={restartNeeded ? "map-notice map-notice--lower" : "map-notice"}>
+          {notice ?? tr("Fai clic sul terreno dove collocare la carta.", "Click on the ground where the card goes.")}
+        </div>
+      )}
       {ready && (
         <>
           {tab === "2d" && comparison && (
@@ -1172,17 +1335,8 @@ function App() {
                   )}
                 </div>
               )}
-              {shown("legend") && <MapLegend />}
-              {shown("export") && !comparison && (
-                <button
-                  type="button"
-                  className="map-download"
-                  onClick={downloadMapImage}
-                  title={tr("Scarica la mappa come immagine", "Download the map as an image")}
-                >
-                  {tr("Scarica immagine", "Download image")}
-                </button>
-              )}
+              {/* Not comparing, the legend is in the right rail, under its panels. */}
+              {shown("legend") && comparison && <MapLegend />}
             </>
           )}
           {tab === "3d" && comparison && (
@@ -1222,9 +1376,23 @@ function App() {
               onSelectIntervention={setSelectedInterventionId}
               notes={notes.drawn}
               onSelectNote={notes.select}
+              palette={
+                interventionMode !== "hidden" && canPlace ? (
+                  <CardPalette
+                    cards={cards}
+                    selected={selectedCard}
+                    onSelect={handleSelectCard}
+                    drawnElsewhere={(card) => card.placement_type !== "point"}
+                    initiallyCollapsed={initialDebugParams.panelsClosed}
+                  />
+                ) : undefined
+              }
+              placing={placing3d}
+              onPlaceAt={handlePlaceAt}
+              marker={tab === "3d" && pendingGeometry?.type === "Point" ? (pendingGeometry.coordinates as [number, number]) : null}
               sunSetting={sunSetting}
               onSunSettingChange={changeSunSetting}
-              thermal={thermalShown}
+              thermal={thermalOverlay3d ? thermalShown : null}
               onThermalReading={setThermalReading}
               comfortField={comfortHeld}
               onCrowdExposure={setCrowdExposure}
@@ -1249,19 +1417,22 @@ function App() {
                 <ThermalPanel
                   open={thermalPanelOpen}
                   onOpenChange={setThermalPanelOpen}
-                  fieldShown={thermalOn}
-                  onFieldShownChange={setThermalOn}
+                  fieldShown={thermalOn && fieldDrawnHere}
+                  onFieldShownChange={fieldDrawnHere ? setThermalOn : undefined}
                   field={panelField}
                   loading={thermalLoading}
                   failed={thermalFailed}
                   hour={sunSetting.hour}
                   onHourChange={(hour) => changeSunSetting({ ...sunSetting, hour })}
-                  reading={thermalOn ? thermalReading : null}
+                  reading={thermalOn && fieldDrawnHere ? thermalReading : null}
                   crowd={tab === "3d" ? crowdExposure : null}
                   curve={curveShown}
                 />
               )}
               {(tab === "2d" || tab === "3d") && <NotesRail notes={notes} />}
+              {tab === "3d" && pendingGeometry && selectedCard && (
+                <ParamForm card={selectedCard} plantedYear={t} onSubmit={handleSubmit} onCancel={rearmDrawing} />
+              )}
               {tab === "2d" &&
                 (pendingGeometry && selectedCard ? (
                   <ParamForm card={selectedCard} plantedYear={t} onSubmit={handleSubmit} onCancel={rearmDrawing} />
@@ -1296,6 +1467,8 @@ function App() {
                     onClose={() => setSelectedTreeElementId(null)}
                     onReplant={canPlace ? () => handleReplant(selectedTreeElement) : undefined}
                   />
+                ) : infoShown ? (
+                  <ElementInfoCard info={infoShown.info} properties={infoShown.properties} onClose={() => setInfoTarget(null)} />
                 ) : null)}
               {tab === "3d" && selectedIntervention && (
                 <InterventionInfoCard
@@ -1305,6 +1478,23 @@ function App() {
                   onEnable={canEditInterventions ? () => handleToggleIntervention(selectedIntervention.id, true) : undefined}
                   onClose={() => setSelectedInterventionId(null)}
                 />
+              )}
+              {/* Last, at the bottom: the panels above give way to it, so
+                  they never cover it. */}
+              {tab === "2d" && (shown("legend") || shown("export")) && (
+                <div className="right-rail__map-tools">
+                  {shown("legend") && <MapLegend />}
+                  {shown("export") && (
+                    <button
+                      type="button"
+                      className="map-download"
+                      onClick={downloadMapImage}
+                      title={tr("Scarica la mappa come immagine", "Download the map as an image")}
+                    >
+                      {tr("Scarica immagine", "Download image")}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1317,6 +1507,7 @@ function App() {
               t={t}
               onTimeChange={handleTimeChange}
               comparison={comparison}
+              source={sceneSource}
             />
           )}
           {/* In the 3D view the year is part of its own time panel, together

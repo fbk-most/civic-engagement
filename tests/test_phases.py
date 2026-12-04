@@ -19,11 +19,12 @@ from civic_engagement.store.teams import TeamError, TeamStore
 from tests.test_teams import ADMIN, BENCH, _login, pin_app  # noqa: F401 (pin_app: a fixture)
 
 # The toy pack's phases in these tests (it has none otherwise): one where
-# nothing changes, one for the cards only, one for everything.
+# nothing changes, one for the cards only, one for everything, and the end.
 PHASES = [
     PhaseSpec(id="looking", label="Guardare", label_en="Looking", views=["as-is"]),
     PhaseSpec(id="placing", label="Posare", label_en="Placing", operations=[INTERVENTIONS_EDIT], views=["cards"]),
     PhaseSpec(id="all", label="Tutto", label_en="All", operations=[INTERVENTIONS_EDIT, SCENARIOS_EDIT], views=["cards"]),
+    PhaseSpec(id="closed", label="Chiuso", label_en="Closed", closed=True),
 ]
 IDS = [phase.id for phase in PHASES]
 # The views they name (test_views.py).
@@ -151,6 +152,15 @@ def test_me_and_the_revision_carry_the_phase(app):
     assert (login["phase"], login["operations"]) == ("all", [INTERVENTIONS_EDIT, SCENARIOS_EDIT])
 
 
+def test_a_closed_phase_says_so_and_allows_nothing(app):
+    team, editor, viewers = _team(app)
+    assert app.get("/api/auth/me", headers=editor).json()["closed"] is False
+    _set(app, team["id"], "closed")
+    for headers in (editor, viewers):
+        me = app.get("/api/auth/me", headers=headers).json()
+        assert (me["phase"], me["closed"], me["operations"], me["views"]) == ("closed", True, [], [])
+
+
 def test_the_manager_sets_phases(app):
     one, _, _ = _team(app, "Team 1")
     two, _, _ = _team(app, "Team 2")
@@ -254,6 +264,11 @@ def test_phases_checked_when_the_pack_registers(monkeypatch):
         check([PHASES[0], PHASES[0]])
     with pytest.raises(ValueError, match="unknown operations"):
         check([PhaseSpec(id="x", label="X", label_en="X", operations=["cards.burn"])])
+    # A closed phase allows nothing and shows nothing.
+    with pytest.raises(ValueError, match="is closed"):
+        check([PhaseSpec(id="x", label="X", label_en="X", operations=[NOTES_EDIT], closed=True)])
+    with pytest.raises(ValueError, match="is closed"):
+        check([PhaseSpec(id="x", label="X", label_en="X", views=["as-is"], closed=True)])
     assert NOTES_EDIT in OPERATIONS
 
     class Broken(type(active_pack())):

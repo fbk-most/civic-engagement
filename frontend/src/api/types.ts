@@ -322,6 +322,8 @@ export interface Me {
   /** The views of that phase, its default first (see views.ts); none
    * without a phase, or in one without views. */
   views: string[];
+  /** The team's phase is a closed one: a closing page, nothing else. */
+  closed: boolean;
 }
 
 /** What a view can show (civic_engagement/views.py). */
@@ -339,7 +341,8 @@ export type Panel =
   | "interventionMode"
   | "scenarios"
   | "compare"
-  | "export";
+  | "export"
+  | "savedScenarios";
 
 /** A view of the pack's: what a screen shows (see views.ts). */
 export interface ViewSpec {

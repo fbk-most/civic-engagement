@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from civic_engagement.config import SITE, auth_mechanism
+from civic_engagement.domain import active_pack
 from civic_engagement.models.schema import Intervention, ScenarioInfo
 from civic_engagement.store.storage import LocalStorage, Storage, state_storage
 
@@ -70,7 +71,8 @@ def _parse(scenario: str, data: bytes) -> tuple[ScenarioInfo, list[Intervention]
     site_id = payload.get("site_id", SITE.site_id)
     if site_id != SITE.site_id:
         raise ScenarioError(f"Scenario {scenario!r} is for site {site_id!r}, not {SITE.site_id!r}")
-    interventions = [Intervention(**i) for i in payload["interventions"]]
+    upgrade = active_pack().upgrade_intervention
+    interventions = [Intervention(**upgrade(i)) for i in payload["interventions"]]
     # A scenario's cards are all turned on when it's loaded.
     interventions = [i.model_copy(update={"enabled": True}) for i in interventions if not i.deleted]
     info = ScenarioInfo(

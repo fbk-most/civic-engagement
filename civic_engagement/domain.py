@@ -75,6 +75,12 @@ class DomainPack(ABC):
     def deferred_series(self, interventions: list[Intervention], years: list[int]) -> list[IndicatorValues]:
         return [self.deferred_values(interventions, t) for t in years]
 
+    def upgrade_intervention(self, stored: dict[str, Any]) -> dict[str, Any]:
+        """A card as stored (a session, a saved or example scenario) by an
+        earlier version of the pack, as this version has it: a card type
+        renamed or split, a parameter gone or added. The default: as is."""
+        return stored
+
     def routers(self) -> list[APIRouter]:
         """The pack's own API routes, served under /api next to the core's."""
         return []

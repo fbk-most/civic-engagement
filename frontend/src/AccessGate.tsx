@@ -4,6 +4,7 @@ import { AccessContext, type AccessState } from "./access";
 import { fetchAuthInfo, fetchMe, forgetToken, setUnauthorisedHandler, storedToken } from "./api/client";
 import type { Me } from "./api/types";
 import { tr, useLang } from "./i18n/lang";
+import { ClosingPage } from "./ui/ClosingPage";
 import { PinScreen } from "./ui/PinScreen";
 
 type Gate =
@@ -76,6 +77,8 @@ export function AccessGate() {
     case "pin":
       return <PinScreen example={gate.example} onEnter={enter} />;
     case "in":
+      // The process is over for the team: nothing but the closing page.
+      if (gate.access.me.closed) return <ClosingPage access={gate.access} />;
       return (
         <AccessContext.Provider value={gate.access}>
           <App />

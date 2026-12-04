@@ -201,6 +201,10 @@ class PhaseSpec(BaseModel):
     label_en: str
     operations: list[str] = Field(default=[], description="What editors may do: among civic_engagement.phases.OPERATIONS")
     views: list[str] = Field(default=[], description="The views' ids; the first is the phase's default")
+    closed: bool = Field(
+        default=False,
+        description="The process is over for the team: its screens show a closing page, nothing else (no operations, no views)",
+    )
 
 
 class ViewSpec(BaseModel):
@@ -401,6 +405,7 @@ class Me(BaseModel):
     views: list[str] = Field(
         default=[], description="The views of the team's phase, its default first (views.py); none: no phase, or one without"
     )
+    closed: bool = Field(default=False, description="The team's phase is a closed one: the screens show only a closing page")
 
 
 class LoginResponse(Me):

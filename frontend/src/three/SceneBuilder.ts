@@ -46,6 +46,9 @@ export interface BuiltScene {
    * rings only — a courtyard you could only reach through a wall isn't worth
    * the extra tests. */
   footprints: Footprint[];
+  /** The buildings' meshes: what a click placing a card must not land on
+   * (see Viewer's `onPlaceAt`). */
+  buildings: THREE.Object3D;
   /** The parts that follow the sun, the frames or the camera (the water,
    * the pack's streetlights...): `Viewer` calls their hooks, rather than
    * rebuilding them on every sun change. */
@@ -144,7 +147,8 @@ export async function buildScene(
   // the exact same ribbon-mesh path, no separate builder needed.
   const ribbonTypes = new Set(scene3d.ribbonTypes);
   group.add(named(buildPaths(elements.filter((e) => ribbonTypes.has(e.type)), anchor, materials, terrain), "paths"));
-  group.add(named(await ACTIVE_PROVIDER.build(buildings, { anchor, materials, terrain }), "buildings"));
+  const buildingsObject = named(await ACTIVE_PROVIDER.build(buildings, { anchor, materials, terrain }), "buildings");
+  group.add(buildingsObject);
   const vegetation = await buildVegetation(elements, anchor, materials, terrain, view);
   named(vegetation.group, "trees");
   parts.push({ object: vegetation.group, frame: vegetation.frame });
@@ -173,6 +177,7 @@ export async function buildScene(
     terrain,
     bounds: localBounds(anchor, [scene.site_boundary]),
     footprints: buildingFootprints(buildings, anchor),
+    buildings: buildingsObject,
     parts,
     applySeason: (season) => {
       vegetation.applySeason(season);

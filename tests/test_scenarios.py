@@ -128,3 +128,23 @@ def test_within_boundary_gives_a_metre():
     assert not within_boundary(point(11.0013 + 10 / 77_300, 46.0004), boundary)
     line = {"type": "LineString", "coordinates": [[11.0006, 46.0004], [11.003, 46.0004]]}
     assert not within_boundary(line, boundary)
+
+
+def test_cards_stored_by_an_earlier_pack_are_upgraded(tmp_path, monkeypatch):
+    """Scenarios and sessions are read through the pack's
+    `upgrade_intervention`: a card type renamed since is loaded renamed."""
+    from civic_engagement.domain import active_pack
+    from civic_engagement.store import state
+
+    def upgrade(stored: dict) -> dict:
+        return {**stored, "card_type": "add_bench"} if stored["card_type"] == "old_bench" else stored
+
+    monkeypatch.setattr(active_pack(), "upgrade_intervention", upgrade)
+    monkeypatch.delenv("CIVIC_ENGAGEMENT_SCENARIO", raising=False)
+    old = {**_intervention("a").model_dump(), "card_type": "old_bench"}
+    saved = LocalStorage(tmp_path)
+    saved.write("old.json", json.dumps({"name": "Old", "interventions": [old]}).encode())
+    assert [i.card_type for i in read_scenario("old", saved, None)[1]] == ["add_bench"]
+    saved.write("session.json", json.dumps({"default": [old]}).encode())
+    store = state.SessionStore(saved, "session.json")
+    assert [i.card_type for i in store.list_interventions()] == ["add_bench"]

@@ -197,7 +197,7 @@ export function renderScene(
       type: "Feature",
       id: c.id,
       geometry: c.geometry,
-      properties: { cover_type: c.cover_type, source: c.source, interventionId: c.intervention_id },
+      properties: { cover_type: c.cover_type, coverId: c.id, source: c.source, interventionId: c.intervention_id },
     }))
   ));
   const { layers } = activePack().map;

@@ -1,6 +1,7 @@
 /** The notes in the 3D view: each a speech bubble with its title on a
  * stake, built like the cards' placards (`placards.ts`) — real-world size,
- * turned to face the camera about the vertical axis (`facePlacards`) — and
+ * turned to face the camera about the vertical axis, and never smaller on
+ * screen than the 2D map's bubbles (`facePlacards`) — and
  * taller than them, so that a note stands out over the cards around it. */
 
 import * as THREE from "three";
@@ -47,12 +48,14 @@ export function buildNotePlacards(notes: Note[], color: string, anchor: GeoAncho
     texture.anisotropy = 4;
     const width = (BUBBLE_HEIGHT_M * canvas.width) / canvas.height;
     const geometry = new THREE.PlaneGeometry(width, BUBBLE_HEIGHT_M);
-    geometry.translate(0, BUBBLE_BOTTOM_M + BUBBLE_HEIGHT_M / 2, 0);
+    // From its bottom (the tail's tip), where it grows from (`facePlacards`).
+    geometry.translate(0, BUBBLE_HEIGHT_M / 2, 0);
     // Unlit, as the cards' faces; cut out around the bubble.
     const panel = new THREE.Mesh(
       geometry,
       new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false, alphaTest: 0.5 })
     );
+    panel.position.y = BUBBLE_BOTTOM_M;
     panel.userData.noteId = note.id;
     pivot.add(panel);
 
@@ -60,5 +63,10 @@ export function buildNotePlacards(notes: Note[], color: string, anchor: GeoAncho
     pivots.push(pivot);
     panels.push(panel);
   }
-  return { group, pivots, panels };
+  return {
+    group, pivots, panels,
+    faceHeightM: BUBBLE_HEIGHT_M,
+    // The 2D map's bubble's height (its drawing at TEXTURE_SCALE).
+    minPx: drawBubble("", color, 1).height,
+  };
 }

@@ -83,11 +83,17 @@ class Access:
         found = next((p for p in active_pack().phases if p.id == self.phase), None)
         return list(found.views) if found else []
 
+    @property
+    def closed(self) -> bool:
+        """The team's phase is a closed one (phases.py): its screens show
+        a closing page."""
+        return any(p.id == self.phase and p.closed for p in active_pack().phases)
+
     def me(self) -> Me:
         member = MemberInfo(id=self.member_id, name=self.member_name or "", role=self.role) if self.member_id else None
         return Me(
             team=TeamInfo(id=self.team, name=self.team_name), member=member, role=self.role,
-            phase=self.phase, operations=self.operations, views=self.views,
+            phase=self.phase, operations=self.operations, views=self.views, closed=self.closed,
         )
 
 

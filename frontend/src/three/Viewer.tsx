@@ -129,6 +129,13 @@ interface ViewerProps {
   notes?: Note[];
   /** Fires when a note's bubble is clicked. */
   onSelectNote?: (id: string) => void;
+  /** A point card is armed: a click on the ground places it, through
+   * `onPlaceAt` (the ground's lng/lat, or null when the click was on a
+   * building or off the ground), instead of picking a placard. */
+  placing?: boolean;
+  onPlaceAt?: (at: [number, number] | null) => void;
+  /** Where the card being placed goes (lng/lat), marked on the ground. */
+  marker?: [number, number] | null;
   /** Imperative actions for the surrounding view's own toolbar. */
   handleRef?: Ref<ViewerHandle>;
   /** False while the view is hidden behind another tab: the scene is still
@@ -188,6 +195,9 @@ export function Viewer({
   onSelectIntervention,
   notes = NO_NOTES,
   onSelectNote,
+  placing = false,
+  onPlaceAt,
+  marker = null,
   handleRef,
   active,
   sun,
@@ -288,6 +298,11 @@ export function Viewer({
   onSelectInterventionRef.current = onSelectIntervention;
   const onSelectNoteRef = useRef(onSelectNote);
   onSelectNoteRef.current = onSelectNote;
+  const placingRef = useRef(placing);
+  placingRef.current = placing;
+  const onPlaceAtRef = useRef(onPlaceAt);
+  onPlaceAtRef.current = onPlaceAt;
+  const markerRef = useRef<THREE.Group | null>(null);
   // Which pose object has already been moved to, so a scene rebuild doesn't
   // yank the camera back to the placed viewpoint after the user has walked.
   const appliedPoseRef = useRef<CameraPose | null>(null);
@@ -579,9 +594,28 @@ export function Viewer({
       const start = pressedAt;
       pressedAt = null;
       if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_MAX_MOVE_PX) return;
+      if (placingRef.current) {
+        if (!walk.isLocked) onPlaceAtRef.current?.(groundAt(event));
+        return;
+      }
       const picked = placardAt(event);
       if (picked?.interventionId) onSelectInterventionRef.current?.(picked.interventionId);
       if (picked?.noteId) onSelectNoteRef.current?.(picked.noteId);
+    };
+    // Where a click placing a card meets the ground: null on a building
+    // (a wall or a roof in front of the ground), or off the ground.
+    const groundAt = (event: PointerEvent): [number, number] | null => {
+      const built = builtRef.current;
+      if (!built) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+      const { origin, direction } = raycaster.ray;
+      const ground = intersectTerrain(built.terrain, origin, direction);
+      if (!ground) return null;
+      const building = raycaster.intersectObject(built.buildings, true)[0];
+      if (building && building.distance < ground.distance) return null;
+      return toLngLat(built.anchor, ground.x, ground.z);
     };
     // Where the pointer meets the felt-temperature sheet.
     const sheet = new THREE.Plane(new THREE.Vector3(0, 1, 0), -OVERLAY_HEIGHT_M);
@@ -612,7 +646,7 @@ export function Viewer({
     };
     const handlePointerMove = (event: PointerEvent) => {
       if (event.buttons !== 0) return;
-      renderer.domElement.style.cursor = placardAt(event) ? "pointer" : "";
+      renderer.domElement.style.cursor = placingRef.current ? "crosshair" : placardAt(event) ? "pointer" : "";
       reportThermal(event);
     };
     const handlePointerLeave = () => {
@@ -752,8 +786,9 @@ export function Viewer({
       // What the trees' detail by distance is worked out from (treeLod.ts).
       if (materialsRef.current) materialsRef.current.treeLod.viewHeightPx = renderer.domElement.height;
       for (const part of builtRef.current?.parts ?? []) part.frame?.(camera, clock.elapsedTime);
-      if (placardsRef.current) facePlacards(placardsRef.current, camera);
-      if (notePlacardsRef.current) facePlacards(notePlacardsRef.current, camera);
+      if (placardsRef.current) facePlacards(placardsRef.current, camera, renderer.domElement.clientHeight);
+      if (notePlacardsRef.current) facePlacards(notePlacardsRef.current, camera, renderer.domElement.clientHeight);
+      if (markerRef.current) scaleMarker(markerRef.current, camera, renderer.domElement.clientHeight);
       const ground = builtRef.current?.terrain.heightAt(camera.position.x, camera.position.z) ?? 0;
       thermalOverlay.setViewHeight(camera.position.y - ground);
       if (walk.isLocked) reportHere(performance.now());
@@ -1075,6 +1110,28 @@ export function Viewer({
     notePlacardsRef.current = placards;
   }, [notes, siteBoundary, terrain]);
 
+  // The point a card is being placed at: a pin on the ground.
+  useEffect(() => {
+    const threeScene = threeSceneRef.current;
+    if (!threeScene) return;
+    if (markerRef.current) {
+      threeScene.remove(markerRef.current);
+      disposeMarker(markerRef.current);
+      markerRef.current = null;
+    }
+    if (!marker || !siteBoundary || !terrain) return;
+    const [x, z] = toLocal(anchorFromPolygon(siteBoundary), marker[0], marker[1]);
+    const pin = buildMarker();
+    pin.position.set(x, terrain.heightAt(x, z), z);
+    threeScene.add(pin);
+    markerRef.current = pin;
+  }, [marker, siteBoundary, terrain]);
+
+  // Leaving placing mode, the cursor goes back to normal.
+  useEffect(() => {
+    if (!placing && rendererRef.current) rendererRef.current.domElement.style.cursor = "";
+  }, [placing]);
+
   useImperativeHandle(handleRef, () => ({
     captureFrame,
     readPerf: (reset: boolean) => ({
@@ -1359,4 +1416,43 @@ function frameSite(
   camera.updateProjectionMatrix();
   clampToGround(terrain, camera, controls);
   controls.update();
+}
+
+const MARKER_COLOR = 0xff6d00;
+
+/** A pin standing on the ground at the origin: where a card being placed
+ * goes, seen from afar (its head) and on the ground (its ring). */
+function buildMarker(): THREE.Group {
+  const material = new THREE.MeshBasicMaterial({ color: MARKER_COLOR });
+  const group = new THREE.Group();
+  group.name = "placing marker";
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), material);
+  stem.position.y = 1.2;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), material);
+  head.position.y = 2.6;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 32), material);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  group.add(stem, head, ring);
+  return group;
+}
+
+/** The pin's height on screen, at least: from afar it grows, so the point
+ * picked is seen from the overview too. */
+const MARKER_MIN_PX = 48;
+const MARKER_HEIGHT_M = 2.95;
+
+function scaleMarker(group: THREE.Group, camera: THREE.PerspectiveCamera, viewHeightPx: number): void {
+  const distance = camera.position.distanceTo(group.position);
+  const pxPerM = viewHeightPx / (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  group.scale.setScalar(Math.max(1, MARKER_MIN_PX / (MARKER_HEIGHT_M * pxPerM)));
+}
+
+function disposeMarker(group: THREE.Group): void {
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+    }
+  });
 }

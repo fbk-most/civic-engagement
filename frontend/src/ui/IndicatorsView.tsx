@@ -26,6 +26,9 @@ interface Props {
   /** Two scenarios compared, A and B, each beside the as-is: their curves
    * in place of the simulation's. */
   comparison?: { a: ComparedSource; b: ComparedSource };
+  /** Without a comparison: a saved scenario's series instead of the
+   * team's scene's (the `savedScenarios` panel). */
+  source?: string | null;
 }
 
 /** One curve of every chart, one column of every table: the as-is, the
@@ -347,7 +350,7 @@ function useSeries(source: string | null | undefined, key: string) {
 /** The "Indicatori" tab: every indicator over the whole 30-year horizon,
  * current situation vs. simulation — or vs. two scenarios compared, A and
  * B — with the selected year as a cursor. */
-export function IndicatorsView({ descriptors, interventions, asIs, t, onTimeChange, comparison }: Props) {
+export function IndicatorsView({ descriptors, interventions, asIs, t, onTimeChange, comparison, source = null }: Props) {
   const [zeroBased, setZeroBased] = useState(true);
 
   // Keyed on the interventions' content, not the scene object: the scene is
@@ -355,7 +358,10 @@ export function IndicatorsView({ descriptors, interventions, asIs, t, onTimeChan
   // a series that already covers every year.
   const interventionsKey = useMemo(() => JSON.stringify(interventions), [interventions]);
   // A side's series carries the as-is too: the first's is used.
-  const first = useSeries(comparison ? comparison.a.scenario : null, comparison ? `a:${comparison.a.key}` : interventionsKey);
+  const first = useSeries(
+    comparison ? comparison.a.scenario : source,
+    comparison ? `a:${comparison.a.key}` : `${source ?? ""}:${interventionsKey}`
+  );
   const second = useSeries(comparison?.b.scenario, comparison ? `b:${comparison.b.key}` : "none");
   const loading = first.loading || second.loading;
   const failed = first.failed || second.failed;

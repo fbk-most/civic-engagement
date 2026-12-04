@@ -44,6 +44,10 @@ export interface FrontendPack {
     add: Pair;
     color: string;
   };
+  /** What the existing things on the 2D map are (R56): a click on one opens
+   * its info card. By element type and by cover type; a type without an
+   * entry isn't clickable (trees have their own card). */
+  info?: { elements: Record<string, ElementInfo>; covers: Record<string, ElementInfo> };
   map: {
     /** The elements' layers on the 2D map, in drawing order, above the
      * covers and below the intervention markers (see map/layers.ts). */
@@ -85,11 +89,24 @@ export interface FrontendPack {
      * of three/viewSettings.ts's `SPLIT_DEFAULTS` changed (the URL's
      * testing parameters still win). */
     split?: Partial<View3DSettings>;
+    /** The felt temperature drawn on the 3D ground too, not only on the
+     * map (default true). Off, the 3D view's thermal panel keeps its
+     * figures, without the map switch. */
+    thermalOverlay?: boolean;
   };
 }
 
 /** A text in Italian and English (see i18n/lang.ts's `tr`). */
 export type Pair = [it: string, en: string];
+
+/** An existing thing's info card: its name, a few lines on what it does
+ * in the model (none if there's nothing to add to its name), and facts
+ * read from its properties (absent ones left out). */
+export interface ElementInfo {
+  title: Pair;
+  text?: Pair;
+  facts?: (properties: Record<string, unknown>) => { label: Pair; value: Pair | string }[];
+}
 
 let pack: FrontendPack | null = null;
 

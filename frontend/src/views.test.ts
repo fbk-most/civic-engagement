@@ -56,14 +56,21 @@ describe("resolveView", () => {
 describe("panels", () => {
   const editor = ["interventions.edit", "scenarios.edit"] as const;
   it("follow the view, the role and the phase", () => {
-    expect(panelShown(PROPOSALS, "cards", editor)).toBe(true);
-    expect(panelShown(PROPOSALS, "cards", [])).toBe(false); // a viewer, or a phase without cards
-    expect(panelShown(PROPOSALS, "interventions", [])).toBe(true);
-    expect(panelShown(PROPOSALS, "kpi", editor)).toBe(false);
-    expect(panelShown(AS_IS, "scenarios", editor)).toBe(false);
-    expect(panelShown(null, "kpi", [])).toBe(true);
-    expect(panelShown(null, "scenarios", [])).toBe(false);
-    expect(panelShown(null, "scenarios", editor)).toBe(true);
+    expect(panelShown(PROPOSALS, "cards", editor, "editor")).toBe(true);
+    expect(panelShown(PROPOSALS, "cards", [], "viewer")).toBe(false); // a viewer, or a phase without cards
+    expect(panelShown(PROPOSALS, "interventions", [], "viewer")).toBe(true);
+    expect(panelShown(PROPOSALS, "kpi", editor, "editor")).toBe(false);
+    expect(panelShown(AS_IS, "scenarios", editor, "editor")).toBe(false);
+    expect(panelShown(null, "kpi", [], "viewer")).toBe(true);
+    expect(panelShown(null, "scenarios", [], "viewer")).toBe(false);
+    expect(panelShown(null, "scenarios", editor, "editor")).toBe(true);
+  });
+
+  it("give the image download to editors only, where the view has it", () => {
+    const EXPORTING = view("exporting", ["tab.2d", "export"]);
+    expect(panelShown(EXPORTING, "export", [], "editor")).toBe(true); // in a phase that changes nothing too
+    expect(panelShown(EXPORTING, "export", [], "viewer")).toBe(false);
+    expect(panelShown(AS_IS, "export", editor, "editor")).toBe(false);
   });
 
   it("offer their tabs", () => {

@@ -16,6 +16,15 @@ html, body {
   overscroll-behavior: none;
 }
 
+/* The app fills the window and its panels scroll on their own: the page
+   itself never does. Otherwise a panel a fraction of a pixel past the
+   window's edge (at a browser zoom of 110%, say) brings up a scrollbar,
+   which narrows the window, which moves the panel back in, which takes the
+   scrollbar away — and so on, every frame, the whole view shaking. */
+html, body {
+  overflow: hidden;
+}
+
 .maplibregl-canvas,
 .viewer-canvas canvas {
   -webkit-user-select: none;

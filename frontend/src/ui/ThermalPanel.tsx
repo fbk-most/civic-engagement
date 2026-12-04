@@ -12,7 +12,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fieldShown: boolean;
-  onFieldShownChange: (shown: boolean) => void;
+  /** Without it, no switch: the field can't be drawn here. */
+  onFieldShownChange?: (shown: boolean) => void;
   field: ThermalField | null;
   loading: boolean;
   failed: boolean;
@@ -179,13 +180,15 @@ export function ThermalPanel({
           <span className="thermal-panel__chevron">{open ? "▾" : "▸"}</span>
           {tr("Temperatura percepita", "Felt temperature")}
         </button>
-        <label
-          className="thermal-panel__field-switch"
-          title={tr("Disegna la temperatura percepita sul terreno", "Draw the felt temperature on the ground")}
-        >
-          <input type="checkbox" checked={fieldShown} onChange={(event) => onFieldShownChange(event.target.checked)} />
-          <span>{tr("Mappa", "Map")}</span>
-        </label>
+        {onFieldShownChange && (
+          <label
+            className="thermal-panel__field-switch"
+            title={tr("Disegna la temperatura percepita sul terreno", "Draw the felt temperature on the ground")}
+          >
+            <input type="checkbox" checked={fieldShown} onChange={(event) => onFieldShownChange(event.target.checked)} />
+            <span>{tr("Mappa", "Map")}</span>
+          </label>
+        )}
       </div>
       {open && (
         <>

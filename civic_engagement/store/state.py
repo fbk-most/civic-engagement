@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from civic_engagement.config import SITE, auth_mechanism
+from civic_engagement.domain import active_pack
 from civic_engagement.models.schema import Intervention, InterventionCreate
 from civic_engagement.store.storage import Storage, state_storage
 
@@ -175,7 +176,8 @@ class SessionStore:
             if team not in self._sessions:
                 data = self._storage.read(self._name(team))
                 interventions = json.loads(data).get(team, []) if data is not None else []
-                self._sessions[team] = [Intervention(**i) for i in interventions]
+                upgrade = active_pack().upgrade_intervention
+                self._sessions[team] = [Intervention(**upgrade(i)) for i in interventions]
             return self._sessions[team]
 
     def _save(self, team: str) -> None:

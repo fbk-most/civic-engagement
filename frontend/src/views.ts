@@ -1,4 +1,4 @@
-import type { InterventionDisplayMode, Operation, Panel, ViewSpec } from "./api/types";
+import type { InterventionDisplayMode, Operation, Panel, Role, ViewSpec } from "./api/types";
 
 /** Views (civic_engagement/views.py): what a screen shows, picked by the
  * URL. The container site that frames the app sets `#view=<id>`: a change
@@ -13,6 +13,9 @@ const TABS: Tab[] = ["2d", "3d", "indicators"];
 
 // The panels that are controls for a change, with the operation it needs.
 const NEEDS: Partial<Record<Panel, Operation>> = { cards: "interventions.edit", scenarios: "scenarios.edit" };
+// The panels only editors have, in any phase: images of the screen are
+// taken by whoever leads the table, not by the screens watching.
+const EDITORS_ONLY: Panel[] = ["export"];
 
 /** The view asked for in the URL: `view=<id>` in the fragment, else in
  * the query; null in neither. */
@@ -39,11 +42,16 @@ export function resolveView(
   return phaseViews ? byId(phaseViews[0]) : null;
 }
 
-/** Whether a panel is shown: the view has it (no view: all), and, for
- * the controls of a change, this member may do it now. */
-export function panelShown(view: ViewSpec | null, panel: Panel, operations: readonly Operation[]): boolean {
+/** Whether a panel is shown: the view has it (no view: all); for the
+ * controls of a change, this member may do it now; for the editors' own,
+ * this member is one. */
+export function panelShown(view: ViewSpec | null, panel: Panel, operations: readonly Operation[], role: Role): boolean {
   const needed = NEEDS[panel];
-  return (view === null || view.panels.includes(panel)) && (needed === undefined || operations.includes(needed));
+  return (
+    (view === null || view.panels.includes(panel)) &&
+    (needed === undefined || operations.includes(needed)) &&
+    (role === "editor" || !EDITORS_ONLY.includes(panel))
+  );
 }
 
 /** The tabs a view offers: all without a view. */

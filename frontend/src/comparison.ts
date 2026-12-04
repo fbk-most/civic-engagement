@@ -49,3 +49,13 @@ export function keptCompared(compared: Compared, scenarios: readonly ScenarioInf
   const next = { a: kept(compared.a), b: kept(compared.b) };
   return next.a === compared.a && next.b === compared.b ? compared : next;
 }
+
+/** The scenario a view of the saved ones (the `savedScenarios` panel)
+ * shows, once the scenarios are read (again): the one shown if still
+ * there, else the one saved last; null if the team saved none (the
+ * site's presets aren't the team's). */
+export function shownSaved(shown: string | null, scenarios: readonly ScenarioInfo[]): string | null {
+  const saved = scenarios.filter((scenario) => !scenario.preset);
+  if (shown !== null && saved.some((scenario) => scenario.id === shown)) return shown;
+  return saved[0]?.id ?? null;
+}

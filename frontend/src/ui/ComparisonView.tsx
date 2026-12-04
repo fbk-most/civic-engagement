@@ -105,16 +105,20 @@ export function ComparisonView({ comparison, t, mode, cards, descriptors, showKp
           {(scene) => <PaneMap side={side} scene={scene} mode={mode} cards={cards} initialFraming={initialFraming} onMap={onMap} />}
         </ScenarioPane>
       ))}
+      {/* Over the panes, not one of the grid's cells: bottom left, as in
+          the 3D comparison. */}
       {imageName && (
-        <button
-          type="button"
-          className="map-download"
-          onClick={downloadPair}
-          disabled={!maps.a || !maps.b}
-          title={tr("Scarica i due scenari affiancati come un'immagine", "Download the two scenarios side by side as an image")}
-        >
-          {tr("Scarica immagine", "Download image")}
-        </button>
+        <div className="comparison-view__tools">
+          <button
+            type="button"
+            className="comparison-view__download"
+            onClick={downloadPair}
+            disabled={!maps.a || !maps.b}
+            title={tr("Scarica i due scenari affiancati come un'immagine", "Download the two scenarios side by side as an image")}
+          >
+            {tr("Scarica immagine", "Download image")}
+          </button>
+        </div>
       )}
     </div>
   );

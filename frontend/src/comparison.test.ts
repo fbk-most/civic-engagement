@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScenarioInfo } from "./api/types";
-import { initialCompared, keptCompared, sourceKey, sourceLabel } from "./comparison";
+import { initialCompared, keptCompared, shownSaved, sourceKey, sourceLabel } from "./comparison";
 
 const scenario = (id: string, saved_at: string | null, preset = false): ScenarioInfo => ({
   id,
@@ -38,5 +38,16 @@ describe("comparison", () => {
     const compared = { a: "old", b: "idea" };
     expect(keptCompared(compared, SCENARIOS)).toBe(compared);
     expect(keptCompared(compared, [SCENARIOS[1]])).toEqual({ a: "old", b: null });
+  });
+});
+
+describe("saved scenarios, one at a time", () => {
+  it("show the one shown while it's there, else the one saved last; never a preset", () => {
+    expect(shownSaved(null, SCENARIOS)).toBe("idea");
+    expect(shownSaved("old", SCENARIOS)).toBe("old");
+    expect(shownSaved("gone", SCENARIOS)).toBe("idea");
+    expect(shownSaved("demo", SCENARIOS)).toBe("idea");
+    expect(shownSaved(null, [scenario("demo", null, true)])).toBeNull();
+    expect(shownSaved("old", [])).toBeNull();
   });
 });

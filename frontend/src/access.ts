@@ -28,6 +28,7 @@ export const OPEN_ACCESS: AccessState = {
     phase: null,
     operations: ["notes.edit", "interventions.edit", "scenarios.edit"],
     views: [],
+    closed: false,
   },
   changeTeam: () => {},
   refresh: () => {},

@@ -174,7 +174,10 @@ refuses the others (409), whatever the role. Each team is in one phase, a
 new team in the pack's first; only the manager moves it, to any phase
 (going back too), and the team's windows follow within seconds (the phase
 is in `GET /auth/me` and `GET /session/revision`). Without phases, nothing
-is blocked.
+is blocked. A **closed** phase (`PhaseSpec.closed`: the process is over)
+allows nothing and has no views: the team's screens show only a closing
+page, which comes back to the app by itself if the manager moves the team
+to another phase.
 
 ```bash
 uv run civic-engagement-admin phase list                        # the pack's phases
@@ -191,8 +194,10 @@ have: the app doesn't start), to try phases locally.
 What a screen shows is its **view** (`DomainPack.views`,
 `civic_engagement/views.py`): a set of panels — the tabs, the key
 indicators, the felt temperature, the year, the legend, the cards, the
-interventions' list and switch, the scenarios — with the tab it opens on
-and, without the switch, how the interventions are shown. A view only
+interventions' list and switch, the scenarios, the image download (editors
+only), the team's saved scenarios shown one at a time, read-only, instead
+of its current scene (`savedScenarios`) — with the tab it opens on and,
+without the switch, how the interventions are shown. A view only
 hides: the cards and the scenarios still need the role and the phase. Each
 phase names its views, the first its default; the app shows the one in its
 URL, `#view=<id>` (or `?view=<id>`; the fragment wins), if the team's phase
@@ -309,7 +314,7 @@ textured, eye-level scene:
   the scenario being the one loaded while the cards are still as loaded,
   `corrente` otherwise. At screen size times the pixel ratio; what lies over
   the picture (panels, legend) isn't in it. A view shows the buttons with
-  its `export` panel; in an iframe, a `sandbox` needs `allow-downloads`.
+  its `export` panel, to editors only; in an iframe, a `sandbox` needs `allow-downloads`.
 
 The view is labelled *Visualizzazione indicativa* throughout: in a citizen
 workshop a realistic image is easily read as a promise about what will be built.

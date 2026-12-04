@@ -3,10 +3,13 @@
  * laid on the map in the original workshop method (see `map/layers.ts`'s
  * card markers for the 2D version).
  *
- * Real-world size, not constant on screen: a placard is a physical object in
- * the scene, so it gets smaller with distance like everything else. Each one
- * turns about its vertical axis to face the camera (see `facePlacards`) but
- * never tilts, so it keeps reading as a sign planted in the ground.
+ * Real-world size up close: a placard is a physical object in the scene, so
+ * it gets smaller with distance like everything else — but only down to the
+ * size of the 2D map's markers: further away its face grows with the
+ * distance instead (the stake doesn't), so that from above the square the cards are still there to see
+ * (`facePlacards`). Each one turns about its vertical axis to face the
+ * camera but never tilts, so it keeps reading as a sign planted in the
+ * ground.
  */
 
 import * as THREE from "three";
@@ -28,6 +31,10 @@ const STAKE_RADIUS_M = 0.025;
  * covers so they don't z-fight with them. */
 const OUTLINE_LIFT_M = 0.1;
 
+/** The smallest a panel gets on screen, in CSS pixels: about the 2D map's
+ * card markers (map/cardMarkerIcons.ts). */
+const PANEL_MIN_PX = 40;
+
 const CANVAS_WIDTH_PX = 256;
 const CANVAS_HEIGHT_PX = 320;
 const BORDER_PX = 12;
@@ -37,8 +44,13 @@ export interface Placards {
   group: THREE.Group;
   /** One per placard, rotated each frame to face the camera. */
   pivots: THREE.Object3D[];
-  /** The card faces, for click picking; `userData.interventionId` is set. */
+  /** The card faces, for click picking; `userData.interventionId` is set.
+   * One per pivot, in the same order; each from its bottom edge. */
   panels: THREE.Mesh[];
+  /** The face's height, m. */
+  faceHeightM: number;
+  /** The smallest the face gets on screen, CSS px. */
+  minPx: number;
 }
 
 export function buildPlacards(
@@ -57,7 +69,8 @@ export function buildPlacards(
   stakeGeometry.translate(0, (PANEL_BOTTOM_M + PANEL_HEIGHT_M * 0.5) / 2, 0);
   const stakeMaterial = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
   const panelGeometry = new THREE.PlaneGeometry(PANEL_WIDTH_M, PANEL_HEIGHT_M);
-  panelGeometry.translate(0, PANEL_BOTTOM_M + PANEL_HEIGHT_M / 2, 0);
+  // From its bottom edge, where it grows from (`facePlacards`).
+  panelGeometry.translate(0, PANEL_HEIGHT_M / 2, 0);
 
   for (const iv of interventions) {
     // Same rule the model applies to the full geometry: an intervention
@@ -94,7 +107,9 @@ export function buildPlacards(
         ...(iv.enabled ? {} : { transparent: true, opacity: DISABLED_OPACITY }),
       })
     );
+    panel.position.y = PANEL_BOTTOM_M;
     panel.castShadow = true;
+    panel.userData.castsShadow = true;
     panel.userData.interventionId = iv.id;
     pivot.add(panel);
 
@@ -106,14 +121,30 @@ export function buildPlacards(
     if (outline) group.add(outline);
   }
 
-  return { group, pivots, panels };
+  return {
+    group, pivots, panels,
+    faceHeightM: PANEL_HEIGHT_M, minPx: PANEL_MIN_PX,
+  };
 }
 
 /** Turns every placard to face the camera, about the vertical axis only. */
-export function facePlacards(placards: Placards, camera: THREE.Camera): void {
-  for (const pivot of placards.pivots) {
-    pivot.rotation.y = Math.atan2(camera.position.x - pivot.position.x, camera.position.z - pivot.position.z);
-  }
+/** Every placard turned to the camera, and its face grown (from its bottom
+ * edge) where it would be smaller on screen than `placards.minPx`;
+ * `viewHeightPx` is the view's height in CSS pixels. Grown, it casts no
+ * shadow: a giant sign's would darken the square. */
+export function facePlacards(placards: Placards, camera: THREE.PerspectiveCamera, viewHeightPx: number): void {
+  // Metres per CSS pixel at one metre from the camera.
+  const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, viewHeightPx) / camera.zoom;
+  placards.pivots.forEach((pivot, i) => {
+    const dx = camera.position.x - pivot.position.x;
+    const dz = camera.position.z - pivot.position.z;
+    pivot.rotation.y = Math.atan2(dx, dz);
+    const panel = placards.panels[i];
+    const dy = camera.position.y - (pivot.position.y + panel.position.y);
+    const scale = Math.max(1, (placards.minPx * perPx * Math.hypot(dx, dy, dz)) / placards.faceHeightM);
+    panel.scale.setScalar(scale);
+    panel.castShadow = scale === 1 && panel.userData.castsShadow === true;
+  });
 }
 
 /** Placards own their geometry, materials and canvas textures (none of it

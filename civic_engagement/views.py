@@ -29,7 +29,8 @@ PANELS = (
     "interventionMode",  # the as-is / cards / simulation switch
     "scenarios",  # the scenario menu (also needs the phase)
     "compare",  # two scenarios side by side (2D, 3D, indicators)
-    "export",  # image download
+    "export",  # image download (editors only)
+    "savedScenarios",  # the team's saved scenarios, one at a time and read-only, instead of its current scene
 )
 
 

@@ -6,7 +6,7 @@ import { AccessGate } from "./AccessGate";
 import { registerPack, type FrontendPack } from "./pack";
 import { keepPageStill } from "./touch";
 
-export type { FrontendPack, Pair } from "./pack";
+export type { ElementInfo, FrontendPack, Pair } from "./pack";
 export type { MapElementLayer, MapLayerHelpers } from "./map/layers";
 export type { IconShape } from "./ui/cardIconShapes";
 export type { ExpressionSpecification } from "maplibre-gl";

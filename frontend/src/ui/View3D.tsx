@@ -1,4 +1,4 @@
-import { useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import type { CardSpec, InterventionDisplayMode, Note, SceneResponse } from "../api/types";
 import { Viewer, type ViewerHandle } from "../three/Viewer";
 import { anchorFromPolygon } from "../three/geo";
@@ -45,6 +45,12 @@ interface View3DProps {
   /** The notes shown (none when hidden), and a click on one. */
   notes?: Note[];
   onSelectNote?: (id: string) => void;
+  /** The card palette, under the view's own tools: point cards are placed
+   * here, with a click on the ground (see Viewer's `placing`). */
+  palette?: ReactNode;
+  placing?: boolean;
+  onPlaceAt?: (at: [number, number] | null) => void;
+  marker?: [number, number] | null;
   /** Day and hour for the sun — owned by the app, since the 2D map's
    * felt-temperature layer follows them too. */
   sunSetting: SunSetting;
@@ -94,6 +100,10 @@ export function View3D({
   onSelectIntervention,
   notes,
   onSelectNote,
+  palette,
+  placing = false,
+  onPlaceAt,
+  marker = null,
   sunSetting,
   onSunSettingChange: setSunSetting,
   thermal = null,
@@ -198,6 +208,9 @@ export function View3D({
         onSelectIntervention={onSelectIntervention}
         notes={notes}
         onSelectNote={onSelectNote}
+        placing={placing}
+        onPlaceAt={onPlaceAt}
+        marker={marker}
         handleRef={viewerRef}
         active={active}
         sun={sun}
@@ -239,6 +252,7 @@ export function View3D({
           </button>
         </div>
         {hasLife && <LifeSwitch mode={lifeMode} onChange={setLifeMode} />}
+        {palette}
         {showPerf && (
           <PerfPanel
             viewerRef={viewerRef}

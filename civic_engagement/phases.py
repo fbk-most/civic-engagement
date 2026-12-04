@@ -14,6 +14,10 @@ Where a team's phase lives:
 
 A pack without phases (the default) blocks nothing: the phase is None
 everywhere.
+
+A closed phase (`PhaseSpec.closed`: the process is over for the team)
+allows nothing, and the team's screens show a closing page instead of the
+app (`Me.closed`).
 """
 
 import os
@@ -37,6 +41,8 @@ def check(phases: list[PhaseSpec]) -> None:
         unknown = set(phase.operations) - set(OPERATIONS)
         if unknown:
             raise ValueError(f"Phase {phase.id!r}: unknown operations {sorted(unknown)}, not among {list(OPERATIONS)}")
+        if phase.closed and (phase.operations or phase.views):
+            raise ValueError(f"Phase {phase.id!r} is closed: it allows nothing and shows no views")
 
 
 def operations(phases: list[PhaseSpec], phase: str | None) -> list[str]:
