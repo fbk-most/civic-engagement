@@ -1,7 +1,7 @@
 [project]
 name = "civic-engagement"
 version = "0.1.0"
-description = "Civic co-design demonstrator: the core app (API, scene assembly, sessions and scenarios, ingestion)"
+description = "The core of the Civic Engagement framework, for the co-design of simulated scenarios with citizens: the backend (API, scene assembly, sessions and scenarios, ingestion)"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"

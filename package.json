@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The core of the civic co-design demonstrator's frontend; each domain pack's app is built on it (startApp). Installed from its git repository, as TypeScript sources: the packs' apps compile it",
+  "description": "The frontend core of the Civic Engagement framework; each domain pack's app is built on it (startApp). Installed from its git repository, as TypeScript sources: the packs' apps compile it",
   "license": "Apache-2.0",
   "exports": {
     ".": "./frontend/src/index.ts",

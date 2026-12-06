@@ -1,11 +1,20 @@
-# civic-engagement — the core of the Civic Digital Twin (CDT)
+# civic-engagement — the core of the Civic Engagement framework
 
-A proof-of-concept tool for citizen co-design workshops. It reimplements a
-paper-based method — citizens place intervention cards (add trees, change
-ground cover, plant a forest, ...) on a printed map — as a digital twin: a
-facilitator places the same interventions on a live 2D map and 3D view of a
-real site, and the scene and a set of indicators update immediately, over
-the years of a scenario.
+Building on [Civic Digital Twins](https://github.com/fbk-most/civic-digital-twins),
+the Civic Engagement framework supports the interactive co-design and visual
+exploration of simulated scenarios. Its goal is to define visual metaphors
+able to "speak" to non-experts too, making citizens and stakeholders
+co-authors of the transformations of the places they live in, from a
+city square to a mountain valley.
+
+Teams of citizens and stakeholders work on a real site, on a 2D map and a
+3D view, through the phases of a participatory process: they learn about
+the site as it is, collect their needs on it, propose interventions as cards
+(plant trees, open a path, ...), and the scene and a set of indicators
+update immediately, over the years the domain's model simulates.
+Scenarios are saved, compared side by side, and given back to the
+participants at the end. It started as the digital counterpart of a
+paper-based method, where citizens place the same cards on a printed map.
 
 This repository is the **core**: what every domain shares. Each domain is a
 **pack** in its own repository, and **is the app**:
@@ -58,8 +67,12 @@ them; a pack without them turns them off (`FrontendPack.features`).
 
 ## Status
 
-Early PoC, in active development. What's still to do is in `TODO.md`, and
-in each pack's.
+Early development, past the proof of concept: teams, PINs, the phases of
+the process and the deployment on the DigitalHub platform
+(`docs/deploy-digitalhub.md`) are in place for participatory processes on
+real sites. The core has no releases yet: a pack pins a commit of it (see
+above), and its interfaces may still change. What's still to do is in
+`TODO.md`, and in each pack's.
 
 ## Backend
 
@@ -320,7 +333,7 @@ The view is labelled *Visualizzazione indicativa* throughout: in a citizen
 workshop a realistic image is easily read as a promise about what will be built.
 
 Building geometry sits behind a `BuildingGeometryProvider` interface
-(`frontend/src/three/builders/buildings.ts`). The PoC extrudes OSM footprints;
+(`frontend/src/three/builders/buildings.ts`). Today it extrudes OSM footprints;
 LiDAR-derived LOD2 solids or streamed photogrammetry tiles can replace that one
 implementation without touching ground, paths, vegetation or lighting.
 
