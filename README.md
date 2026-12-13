@@ -105,11 +105,13 @@ a scenario's cards are all on when it's loaded.
 A saved scenario (or a preset) can also be looked at without loading it, to
 compare it with the current scene or another: `scenario=<id>` on
 `GET /api/scene`, `/api/indicators/deferred` and `/api/indicators/series`
-(and on the pack's routes that follow it), the session left alone. The
+(and on the pack's routes that follow it), the session left alone;
+`scenario=_as_is`, the site as it is, with no cards. The
 evaluations of the last 32 sets of cards are kept
 (`CIVIC_ENGAGEMENT_EVALUATIONS`), enough for five teams comparing two each.
 A view with the `compare` panel shows two of them side by side, A and B,
-each the current scene, a saved scenario or a preset, picked in the top bar.
+each the current scene, the site as it is ("Situazione attuale"), a saved
+scenario or a preset, picked in the top bar.
 In the 2D tab, two maps, read-only, their cameras moved together, each with
 its key indicators; its image (`export`) is the pair, each labelled,
 `<site>_<team>_<A>-vs-<B>_<year>_2d.png`. In the indicators tab, three

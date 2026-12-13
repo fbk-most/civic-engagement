@@ -25,8 +25,11 @@ router = APIRouter()
 # `scenario=<id>` on the scene, the deferred indicators and the series (and
 # the pack's routes that follow, like the urban /thermal-field): one of the
 # team's saved scenarios or the site's presets instead of the current scene,
-# for comparing two (see scene.scene_interventions).
-Scenario = Query(None, description="A saved scenario or preset of the team instead of its current scene")
+# or `_as_is`, the site with no cards, for comparing two (see
+# scene.scene_interventions).
+Scenario = Query(
+    None, description="A saved scenario or preset of the team instead of its current scene; `_as_is`, no cards"
+)
 
 
 @router.get("/baseline", response_model=BaselineScene)

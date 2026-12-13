@@ -40,6 +40,22 @@ def test_a_saved_scenario_beside_the_current_scene(open_app):  # noqa: F811
     assert client.get("/api/session/revision").json()["revision"] == revision
 
 
+def test_the_site_as_it_is_beside_the_current_scene(open_app):  # noqa: F811
+    client = open_app(None)
+    as_is = _computed(client)
+    client.post("/api/interventions", json=BENCH)
+    with_bench = _computed(client)
+    assert with_bench != as_is
+
+    assert _computed(client, "&scenario=_as_is") == as_is
+    looked = client.get("/api/scene?scenario=_as_is").json()
+    assert looked["interventions"] == [] and looked["revision"] == "as-is"
+    assert _computed(client) == with_bench
+    # Not a scenario: neither loaded nor deleted.
+    assert client.post("/api/scenarios/_as_is/load").status_code == 422
+    assert client.delete("/api/scenarios/_as_is").status_code in (404, 422)
+
+
 def test_a_scenario_not_there_or_not_an_id(open_app):  # noqa: F811
     client = open_app(None)
     for path in ("/api/scene", "/api/indicators/deferred", "/api/indicators/series"):

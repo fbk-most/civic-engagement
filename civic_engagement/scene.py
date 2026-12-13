@@ -118,13 +118,22 @@ def indicator_descriptors() -> IndicatorDescriptors:
     return active_pack().indicators
 
 
+# The `scenario` that stands for the site as it is, with no cards: to
+# compare a scenario with it. Never a saved scenario's id (`scenario_id`
+# makes no underscores), so it can't be saved, loaded or deleted.
+AS_IS_SCENARIO = "_as_is"
+
+
 def scene_interventions(team: str = DEFAULT_TEAM, scenario: str | None = None) -> list[Intervention]:
     """The cards of the scene asked about: the team's current one (every
     card, those turned off too), or with `scenario` one of its saved
     scenarios or the site's presets, as saved (all on) — to compare, not
-    load. 404 if there's no such scenario, 422 if it can't be read."""
+    load — or none (`AS_IS_SCENARIO`). 404 if there's no such scenario, 422
+    if it can't be read."""
     if scenario is None:
         return store.list_interventions(team)
+    if scenario == AS_IS_SCENARIO:
+        return []
     return _saved_scene(team, scenario)[1]
 
 
@@ -147,6 +156,8 @@ def current_scene(t: int = 0, team: str = DEFAULT_TEAM, scenario: str | None = N
         # the window refresh once more, never miss it.
         revision = store.revision(team)
         interventions = store.list_interventions(team)
+    elif scenario == AS_IS_SCENARIO:
+        interventions, revision = [], "as-is"
     else:
         # Not the session's: a saved scenario changes only when saved again.
         info, interventions = _saved_scene(team, scenario)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScenarioInfo } from "./api/types";
-import { initialCompared, keptCompared, shownSaved, sourceKey, sourceLabel } from "./comparison";
+import { AS_IS, initialCompared, keptCompared, shownSaved, sourceKey, sourceLabel } from "./comparison";
 
 const scenario = (id: string, saved_at: string | null, preset = false): ScenarioInfo => ({
   id,
@@ -17,6 +17,7 @@ describe("comparison", () => {
     expect(sourceLabel("idea", SCENARIOS, "Now")).toBe("IDEA");
     expect(sourceLabel(null, SCENARIOS, "Now")).toBe("Now");
     expect(sourceLabel("gone", SCENARIOS, "Now")).toBe("gone");
+    expect(sourceLabel(AS_IS, SCENARIOS, "Now", "As is")).toBe("As is");
   });
 
   it("keys a side on what it shows", () => {
@@ -38,6 +39,9 @@ describe("comparison", () => {
     const compared = { a: "old", b: "idea" };
     expect(keptCompared(compared, SCENARIOS)).toBe(compared);
     expect(keptCompared(compared, [SCENARIOS[1]])).toEqual({ a: "old", b: null });
+    // The site as it is is always there.
+    const asIs = { a: AS_IS, b: "idea" };
+    expect(keptCompared(asIs, [])).toEqual({ a: AS_IS, b: null });
   });
 });
 

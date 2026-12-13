@@ -68,11 +68,11 @@ import { ViewTabs, type AppView } from "./ui/ViewTabs";
 import { LangSwitch } from "./ui/LangSwitch";
 import { TempSwitch } from "./ui/TempSwitch";
 import { ScenarioMenu } from "./ui/ScenarioMenu";
-import { ComparisonPicker } from "./ui/ComparisonPicker";
+import { AS_IS_LABEL, ComparisonPicker } from "./ui/ComparisonPicker";
 import { SavedScenarioPicker } from "./ui/SavedScenarioPicker";
 import { ComparisonView } from "./ui/ComparisonView";
 import { ComparisonView3D } from "./ui/ComparisonView3D";
-import { initialCompared, keptCompared, shownSaved, sourceKey, sourceLabel, type Compared, type ComparedSource, type Side } from "./comparison";
+import { AS_IS, initialCompared, keptCompared, shownSaved, sourceKey, sourceLabel, type Compared, type ComparedSource, type Side } from "./comparison";
 import { TeamBadge } from "./ui/TeamBadge";
 import { can, useAccess } from "./access";
 import { panelShown, resolveView, tabAfter, viewInterventionMode, viewTabs } from "./views";
@@ -360,7 +360,8 @@ function App() {
 
   /** The comparison's image: both scenarios, named after both. */
   function pairImageName(pair: Record<Side, ComparedSource>, view: "2d" | "3d"): string {
-    const name = (side: Side) => (pair[side].scenario === null ? "corrente" : pair[side].label);
+    const name = (side: Side) =>
+      pair[side].scenario === null ? "corrente" : pair[side].scenario === AS_IS ? "attuale" : pair[side].label;
     const scenario = `${name("a")} vs ${name("b")}`;
     return imageFileName({ site: sceneRef.current?.site_id ?? "site", team: access.me.team.id, scenario, year: CURRENT_YEAR + t, view });
   }
@@ -749,7 +750,7 @@ function App() {
   // fetched again only when a side's key changes.
   const comparedSource = (side: Side, chosen: Compared): ComparedSource => ({
     scenario: chosen[side],
-    label: sourceLabel(chosen[side], scenarios, tr("Scena corrente", "Current scene")),
+    label: sourceLabel(chosen[side], scenarios, tr("Scena corrente", "Current scene"), AS_IS_LABEL()),
     key: sourceKey(chosen[side], scenarios, cardsKey(enabledInterventions)),
   });
   const comparison =
