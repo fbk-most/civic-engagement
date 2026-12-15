@@ -25,7 +25,9 @@ from fastapi import HTTPException
 from civic_engagement.config import SITE, release_memory
 from civic_engagement.domain import active_pack
 from civic_engagement.models.schema import (
+    AsIsCovers,
     BaselineScene,
+    CoverPolygon,
     DeferredIndicators,
     IndicatorDescriptors,
     IndicatorSeries,
@@ -139,6 +141,16 @@ def indicator_descriptors() -> IndicatorDescriptors:
     return active_pack().indicators
 
 
+def as_is_covers(scenario: list[CoverPolygon], as_is: list[CoverPolygon]) -> AsIsCovers | None:
+    """How the current situation's covers (`as_is`) differ from the
+    scenario's baseline ones, by id; None if they don't."""
+    own = {c.id: c for c in scenario if c.source == "baseline"}
+    theirs = {c.id: c for c in as_is if c.source == "baseline"}
+    changed = [c for id_, c in theirs.items() if own.get(id_) != c]
+    removed = [id_ for id_ in own if id_ not in theirs]
+    return AsIsCovers(changed=changed, removed=removed) if changed or removed else None
+
+
 def current_scene(t: int = 0, team: str = DEFAULT_TEAM) -> SceneResponse:
     pack = active_pack()
     baseline = load_baseline()
@@ -149,6 +161,11 @@ def current_scene(t: int = 0, team: str = DEFAULT_TEAM) -> SceneResponse:
     uncontrollables = session_uncontrollables(team)
     scenario = evaluation(interventions, uncontrollables)
     elements, covers = pack.assemble(scenario, t)
+    as_is = evaluation([], uncontrollables)
+    baseline_life = baseline_covers = None
+    if interventions:
+        baseline_life = pack.life(as_is, t)
+        baseline_covers = as_is_covers(covers, pack.assemble(as_is, t)[1])
 
     return SceneResponse(
         site_id=SITE.site_id,
@@ -161,10 +178,12 @@ def current_scene(t: int = 0, team: str = DEFAULT_TEAM) -> SceneResponse:
         # The deferred indicators come apart (see `deferred_indicators`):
         # the rest of the scene needn't wait for them.
         indicators=pack.indicator_values(scenario, t),
-        baseline_indicators=pack.indicator_values(evaluation([], uncontrollables), t),
+        baseline_indicators=pack.indicator_values(as_is, t),
         interventions=interventions,
         summaries={iv.id: summary for iv in interventions if (summary := pack.intervention_summary(iv))},
         life=pack.life(scenario, t),
+        baseline_life=baseline_life,
+        baseline_covers=baseline_covers,
         uncontrollables=uncontrollables,
         revision=revision,
     )

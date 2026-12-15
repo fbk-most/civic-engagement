@@ -162,3 +162,39 @@ def test_the_scene_carries_the_pack_s_life_figures(client, monkeypatch):
     assert client.get("/api/scene").json()["life"] is None
     monkeypatch.setattr(type(active_pack()), "life", lambda self, evaluation, t: {"t": t, "months": [1, 2]})
     assert client.get("/api/scene?t=3").json()["life"] == {"t": 3, "months": [1, 2]}
+
+
+def test_the_scene_carries_the_current_situation_s_life_and_covers(client, monkeypatch):
+    pack = type(active_pack())
+    toy_assemble = pack.assemble
+
+    def assemble(self, evaluation, t):
+        # The model changes a baseline cover where there are no benches (as
+        # meadows turn to scrub where nobody mows): it turns the first to
+        # paving.
+        elements, covers = toy_assemble(self, evaluation, t)
+        if not evaluation.benches:
+            covers = [covers[0].model_copy(update={"cover_type": "paving"}), *covers[1:]]
+        return elements, covers
+
+    monkeypatch.setattr(pack, "assemble", assemble)
+    monkeypatch.setattr(pack, "life", lambda self, evaluation, t: {"benches": len(evaluation.benches)})
+    covers = load_baseline().covers
+    assert len(covers) >= 2
+    # No interventions: the scene is the current situation.
+    scene = client.get("/api/scene").json()
+    assert scene["baseline_life"] is None and scene["baseline_covers"] is None
+
+    scene = client.post("/api/interventions", json={"card_type": "add_bench", "geometry": POINT, "params": {}}).json()
+    scene = client.get("/api/scene").json()
+    assert scene["life"] == {"benches": 1}
+    assert scene["baseline_life"] == {"benches": 0}
+    changed = scene["baseline_covers"]["changed"]
+    assert [(c["id"], c["cover_type"]) for c in changed] == [(covers[0].id, "paving")]
+    assert scene["baseline_covers"]["removed"] == []
+    # The second cover: in the scenario, not in the current situation.
+    monkeypatch.setattr(pack, "assemble", lambda self, evaluation, t: (
+        toy_assemble(self, evaluation, t)[0],
+        [c for c in toy_assemble(self, evaluation, t)[1] if evaluation.benches or c.id != covers[1].id],
+    ))
+    assert client.get("/api/scene").json()["baseline_covers"] == {"changed": [], "removed": [covers[1].id]}

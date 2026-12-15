@@ -39,6 +39,10 @@ export interface DebugParams {
   /** `?panels=closed`: open with the side boxes (cards, interventions,
    * indicators) collapsed — for a demo that starts on the bare map. */
   panelsClosed: boolean;
+  /** `?hide=<id>,<id>`: open with these of the pack's 3D overlays
+   * (FrontendPack.scene3d.overlays) hidden; null leaves each as the pack
+   * sets it. */
+  hiddenOverlays: string[] | null;
   /** `?interventions=attuale|carte|simulazione`: open on "Situazione
    * attuale", "Carte proposte" or "Simulazione" (default). */
   interventionMode: InterventionDisplayMode | null;
@@ -109,6 +113,7 @@ export function readDebugParams(search: string = window.location.search): DebugP
     thermal: params.get("thermal") === "1",
     panelsClosed: params.get("panels") === "closed",
     interventionMode: MODE_BY_PARAM[params.get("interventions") ?? ""] ?? null,
+    hiddenOverlays: params.has("hide") ? (params.get("hide") ?? "").split(",").filter(Boolean) : null,
     comfort: params.get("comfort") !== "off",
     terrain: params.get("terrain") !== "off",
     terrainScale: num(params, "terrainScale"),
@@ -127,6 +132,7 @@ export function buildDebugUrl(state: {
   life: LifeMode;
   comfort: boolean;
   interventionMode: InterventionDisplayMode;
+  hiddenOverlays?: ReadonlySet<string>;
 }): string {
   const params = new URLSearchParams();
   params.set("viewer", "1");
@@ -146,5 +152,6 @@ export function buildDebugUrl(state: {
   const mode = Object.entries(MODE_BY_PARAM).find(([, value]) => value === state.interventionMode)?.[0];
   if (mode && mode !== "simulazione") params.set("interventions", mode);
   if (!state.comfort) params.set("comfort", "off");
+  if (state.hiddenOverlays) params.set("hide", [...state.hiddenOverlays].join(","));
   return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
 }

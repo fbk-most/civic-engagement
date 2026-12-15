@@ -62,6 +62,7 @@ export type View3DViewHandle = Pick<ViewerHandle, "readView" | "showView">;
 
 // `?comfort=off`: URL-only, so read once, and carried over as it came in.
 const COMFORT_REACT = readDebugParams().comfort;
+const HIDDEN_OVERLAYS = readDebugParams().hiddenOverlays;
 
 const LIFE_LABELS: Record<LifeMode, { label: () => string; title: () => string }> = {
   off: {
@@ -110,7 +111,7 @@ export function View3D({
   // The pack's overlays (FrontendPack.scene3d.overlays), each shown or not.
   const overlays = activePack().scene3d.overlays ?? [];
   const [hiddenOverlays, setHiddenOverlays] = useState<ReadonlySet<string>>(
-    () => new Set(overlays.filter((o) => o.on === false).map((o) => o.id))
+    () => new Set(HIDDEN_OVERLAYS ?? overlays.filter((o) => o.on === false).map((o) => o.id))
   );
   function toggleOverlay(id: string) {
     setHiddenOverlays((hidden) => {
@@ -189,6 +190,7 @@ export function View3D({
       life: lifeMode,
       comfort: COMFORT_REACT,
       interventionMode: mode,
+      hiddenOverlays: overlays.length > 0 ? hiddenOverlays : undefined,
     });
     await navigator.clipboard.writeText(url);
     setUrlCopied(true);

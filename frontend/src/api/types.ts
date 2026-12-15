@@ -146,6 +146,12 @@ export interface SceneResponse extends BaselineScene {
   /** What the 3D view's life layer reads at year t: the pack's own figures
    * (DomainPack.life), which its frontend reads; null if it has none. */
   life?: Record<string, unknown> | null;
+  /** The same figures for the current situation (no interventions, the
+   * same uncontrollables); null with no interventions (then `life`). */
+  baseline_life?: Record<string, unknown> | null;
+  /** How the current situation's covers differ from the scenario's
+   * baseline ones (see currentSituation.ts); null when they don't. */
+  baseline_covers?: { changed: CoverPolygon[]; removed: string[] } | null;
   /** Every uncontrollable's value, the scene's and its baseline's; empty
    * with a pack that declares none. */
   uncontrollables: Uncontrollables;

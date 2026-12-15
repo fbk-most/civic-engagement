@@ -30,6 +30,7 @@ import { anchorFromPolygon, localBounds, polygonRings, toLocal, type GeoAnchor }
 import { MaterialLibrary } from "./materials";
 import type { ScenePart } from "./parts";
 import { activePack } from "../pack";
+import { currentCovers, currentElements, currentLife } from "../currentSituation";
 import type { SeasonState } from "./sun";
 import { FLAT_TERRAIN, type Terrain } from "./terrain";
 import type { Footprint } from "./walk";
@@ -98,12 +99,11 @@ export async function buildScene(
   showInterventions = true,
   terrain: Terrain = FLAT_TERRAIN
 ): Promise<BuiltScene> {
-  const elements = showInterventions
-    ? scene.elements
-    : scene.elements.filter((element) => element.source === "baseline");
-  const covers = showInterventions
-    ? scene.covers
-    : scene.covers.filter((cover) => cover.source === "baseline");
+  // Without the interventions, the current situation: its own covers and
+  // life figures where the pack's model makes them differ.
+  const elements = showInterventions ? scene.elements : currentElements(scene);
+  const covers = showInterventions ? scene.covers : currentCovers(scene);
+  const life = showInterventions ? (scene.life ?? null) : currentLife(scene);
 
   // Textures must be in hand before the first material is created: materials
   // are cached on first use, so a map arriving later never reaches them.
@@ -163,7 +163,6 @@ export async function buildScene(
     parts.push(forest.part);
   }
 
-  const life = scene.life ?? null;
   for (const build of scene3d.parts) parts.push(await build({ elements, covers, anchor, materials, terrain, life }));
   const water = buildWater(covers, anchor, terrain);
   named(water.object, "water");

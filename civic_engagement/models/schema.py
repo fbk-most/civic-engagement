@@ -289,6 +289,17 @@ class SiteAssets(BaseModel):
     assets: list[SiteAsset]
 
 
+class AsIsCovers(BaseModel):
+    """How the current situation's covers differ from the scenario's own
+    baseline covers (those with source "baseline"), when the pack's model
+    changes them (meadows turning to scrub, say): the frontend starts from
+    the scenario's, drops `removed` and the ids in `changed`, and adds
+    `changed`."""
+
+    changed: list[CoverPolygon] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+
+
 class SceneResponse(BaseModel):
     site_id: str = Field(description="Which site this is (its key in the pack's sites), e.g. for naming exports.")
     site_name: str = Field(default="", description="The site's display name, e.g. \"Piazza Dante, Utopia\".")
@@ -314,6 +325,16 @@ class SceneResponse(BaseModel):
         default=None,
         description="What the 3D view's life layer reads at year t (DomainPack.life): the pack's own "
         "figures, by month say, which its frontend reads; None if the pack has none",
+    )
+    baseline_life: dict[str, Any] | None = Field(
+        default=None,
+        description="The same figures for the current situation (no interventions, the same "
+        "uncontrollables), which the views show in it; None with no interventions (then `life`)",
+    )
+    baseline_covers: AsIsCovers | None = Field(
+        default=None,
+        description="How the current situation's covers differ from the scenario's baseline ones; "
+        "None when they don't (with no interventions, or a model that doesn't change covers)",
     )
     summaries: dict[str, tuple[str, str]] = Field(
         default_factory=dict,
