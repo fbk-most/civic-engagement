@@ -9,6 +9,14 @@
  * before a zebra crossing while someone is on it, and keep their distance
  * from the car in front. They don't negotiate junctions with each other.
  *
+ * Where the site has a lane-level street model (`lane_path` elements: the
+ * centre line of each lane and of each turn through a junction, drawn in the
+ * direction of travel, with the modes allowed), cars drive on its lanes
+ * instead: on the line itself, only where cars are allowed, slower through
+ * the turns and on minor roads. Streets carry on where the model doesn't
+ * reach, joined to the lanes where their ends meet; streets and lanes cut
+ * off from that network carry no cars.
+ *
  * The signals' own lenses show the same cycle the cars obey.
  *
  * Rigid models, drawn instanced — one batch per car model, so traffic costs
@@ -33,6 +41,9 @@ const MAX_CARS = 90;
 const STREET_M_PER_CAR = 23;
 const SPEED_STREET = 30 / 3.6;
 const SPEED_SERVICE = 15 / 3.6;
+const SPEED_TURN = 18 / 3.6;
+// A street's loose end this close to a lane's start or end is joined to it.
+const STREET_TO_LANE_M = 15;
 const ACCELERATION = 2;
 const DECELERATION = 4;
 // Distance kept to the car in front, bumper to bumper plus a car length.
@@ -163,6 +174,34 @@ export function buildRoadNetwork(elements: DiscreteElement[], anchor: GeoAnchor,
     }
   }
 
+  // Lanes of a street model: one way each, along their drawing.
+  const laneNodes = new Set<number>();
+  const streetEdges = edges.length;
+  for (const element of elements) {
+    if (element.type !== "lane_path") continue;
+    const props = element.properties;
+    const modes = Array.isArray(props.modes) ? props.modes.map(String) : ["car"];
+    if (!modes.includes("car")) continue;
+    const service = props.minor === true;
+    const limit = props.path_kind === "connector" ? SPEED_TURN : service ? SPEED_SERVICE : SPEED_STREET;
+    for (const line of lineStrings(element.geometry)) {
+      const points = line.map(([lng, lat]) => toLocal(anchor, lng, lat));
+      for (let i = 1; i < points.length; i++) {
+        const a = nodeAt(points[i - 1]);
+        const b = nodeAt(points[i]);
+        if (a === b) continue;
+        laneNodes.add(a);
+        laneNodes.add(b);
+        length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+        edges.push({ from: a, to: b, offset: 0, limit, service });
+      }
+    }
+  }
+  if (laneNodes.size > 0) {
+    joinStreetsToLanes(nodes, edges, streetEdges, laneNodes);
+    keepLargestPart(nodes.length, edges, streetEdges);
+  }
+
   const out: number[][] = nodes.map(() => []);
   const incoming: number[][] = nodes.map(() => []);
   edges.forEach((edge, i) => {
@@ -218,6 +257,80 @@ export function buildRoadNetwork(elements: DiscreteElement[], anchor: GeoAnchor,
     .map((axis) => ({ a: axis.points[0], b: axis.points[1] }));
 
   return { nodes, edges, out, entries: entries.length > 0 ? entries : edges.map((_, i) => i), rim, length, signals, crossings };
+}
+
+/** With a street model, traffic runs on one network: the connected part of
+ *  the graph holding most of the lanes. Streets and lanes cut off from it (a service road the
+ *  model leaves out, a forecourt loop) carry no cars — they would appear from
+ *  nowhere and vanish again. */
+function keepLargestPart(nodeCount: number, edges: RoadEdge[], streetEdges: number): void {
+  const part = Array.from({ length: nodeCount }, (_, i) => i);
+  const find = (n: number): number => {
+    while (part[n] !== n) {
+      part[n] = part[part[n]];
+      n = part[n];
+    }
+    return n;
+  };
+  for (const edge of edges) part[find(edge.from)] = find(edge.to);
+  const size = new Map<number, number>();
+  edges.forEach((edge, i) => {
+    if (i >= streetEdges) size.set(find(edge.from), (size.get(find(edge.from)) ?? 0) + 1);
+  });
+  let largest = -1;
+  for (const [root, count] of size) if (largest < 0 || count > size.get(largest)!) largest = root;
+  let kept = 0;
+  for (const edge of edges) if (find(edge.from) === largest) edges[kept++] = edge;
+  edges.length = kept;
+}
+
+/** The street model's lanes and the streets beyond it meet only near each
+ * other (the streets stop short of the lanes): each loose street end is
+ * joined to the nearest lane start it can drive into, and the nearest lane
+ * end can drive into it. */
+function joinStreetsToLanes(nodes: Point[], edges: RoadEdge[], streetEdges: number, laneNodes: Set<number>): void {
+  const laneIn = new Map<number, number>();
+  const laneOut = new Map<number, number>();
+  const streetNeighbours = new Map<number, Set<number>>();
+  const arrives = new Set<number>();
+  const leaves = new Set<number>();
+  edges.forEach((edge, i) => {
+    if (i < streetEdges) {
+      for (const [n, m] of [[edge.from, edge.to], [edge.to, edge.from]]) {
+        if (!streetNeighbours.has(n)) streetNeighbours.set(n, new Set());
+        streetNeighbours.get(n)!.add(m);
+      }
+      arrives.add(edge.to);
+      leaves.add(edge.from);
+    } else {
+      laneOut.set(edge.from, (laneOut.get(edge.from) ?? 0) + 1);
+      laneIn.set(edge.to, (laneIn.get(edge.to) ?? 0) + 1);
+    }
+  });
+  const starts = [...laneNodes].filter((n) => !laneIn.has(n));
+  const ends = [...laneNodes].filter((n) => !laneOut.has(n));
+  const nearest = (p: Point, candidates: number[]) => {
+    let best = -1;
+    let bestDistance = STREET_TO_LANE_M;
+    for (const n of candidates) {
+      const d = Math.hypot(nodes[n][0] - p[0], nodes[n][1] - p[1]);
+      if (d < bestDistance) [best, bestDistance] = [n, d];
+    }
+    return best;
+  };
+  const template = (n: number) => edges.find((e, i) => i < streetEdges && (e.to === n || e.from === n))!;
+  for (const [n, neighbours] of streetNeighbours) {
+    if (neighbours.size !== 1 || laneNodes.has(n)) continue;
+    const { limit, service } = template(n);
+    if (arrives.has(n)) {
+      const start = nearest(nodes[n], starts);
+      if (start >= 0) edges.push({ from: n, to: start, offset: 0, limit, service });
+    }
+    if (leaves.has(n)) {
+      const end = nearest(nodes[n], ends);
+      if (end >= 0) edges.push({ from: end, to: n, offset: 0, limit, service });
+    }
+  }
 }
 
 function distanceToSegment(p: Point, a: Point, b: Point): number {
