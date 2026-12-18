@@ -15,7 +15,9 @@
  * instead: on the line itself, only where cars are allowed, slower through
  * the turns and on minor roads. Streets carry on where the model doesn't
  * reach, joined to the lanes where their ends meet; streets and lanes cut
- * off from that network carry no cars.
+ * off from that network carry no traffic. Where the model has bus lanes, a
+ * few buses run too, keeping to those lanes where they can; cars never use
+ * them.
  *
  * The signals' own lenses show the same cycle the cars obey.
  *
@@ -24,6 +26,7 @@
  */
 
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { DiscreteElement } from "../../api/types";
 import { toLocal, type GeoAnchor } from "../geo";
 import { hashString } from "../hash";
@@ -49,6 +52,16 @@ const DECELERATION = 4;
 // Distance kept to the car in front, bumper to bumper plus a car length.
 const FOLLOW_GAP_M = 7;
 const CAR_LENGTH_M = 5;
+// Buses: a few among the cars where the network has bus lanes; they keep to
+// those lanes where they can, and are slower off the mark.
+const BUS_SIZE = new THREE.Vector3(2.5, 3.1, 12);
+const MAX_BUSES = 10;
+const BUS_SHARE = 0.1;
+const BUS_SPEED = 25 / 3.6;
+const BUS_ACCELERATION = 1.2;
+const BUS_LANE_WEIGHT = 6;
+/** `Car.model` of a bus (cars: an index into the car models). */
+const BUS = -1;
 const LOOK_AHEAD_M = 40;
 // Signal cycle: green, then amber, then red; crossing directions are offset
 // by half a cycle.
@@ -96,6 +109,7 @@ const LENS_COLOURS: Record<SignalState, THREE.Color> = {
 const LENS_ORDER: SignalState[] = ["red", "amber", "green"];
 // An unlit lens: the same colour, much darker.
 const LENS_OFF = 0.12;
+const BUS_COLOUR = new THREE.Color(0xffffff);
 
 // Body paints, roughly as common as on real streets: lots of white, grey,
 // silver and black, some blue and red.
@@ -111,6 +125,8 @@ interface RoadEdge {
   offset: number;
   limit: number;
   service: boolean;
+  /** A bus lane: buses only. */
+  busOnly?: boolean;
 }
 
 export interface RoadNetwork {
@@ -120,6 +136,8 @@ export interface RoadNetwork {
   out: number[][];
   /** Edges where cars come in. */
   entries: number[];
+  /** Edges where buses come in: none unless the network has bus lanes. */
+  busEntries: number[];
   /** Nodes on the outer rim of the street network, where cars leave. */
   rim: Set<number>;
   /** Total street centre-line length. */
@@ -176,12 +194,14 @@ export function buildRoadNetwork(elements: DiscreteElement[], anchor: GeoAnchor,
 
   // Lanes of a street model: one way each, along their drawing.
   const laneNodes = new Set<number>();
+  const carLaneNodes = new Set<number>();
   const streetEdges = edges.length;
   for (const element of elements) {
     if (element.type !== "lane_path") continue;
     const props = element.properties;
     const modes = Array.isArray(props.modes) ? props.modes.map(String) : ["car"];
-    if (!modes.includes("car")) continue;
+    const busOnly = !modes.includes("car");
+    if (busOnly && !modes.includes("bus")) continue;
     const service = props.minor === true;
     const limit = props.path_kind === "connector" ? SPEED_TURN : service ? SPEED_SERVICE : SPEED_STREET;
     for (const line of lineStrings(element.geometry)) {
@@ -192,13 +212,19 @@ export function buildRoadNetwork(elements: DiscreteElement[], anchor: GeoAnchor,
         if (a === b) continue;
         laneNodes.add(a);
         laneNodes.add(b);
+        if (busOnly) {
+          edges.push({ from: a, to: b, offset: 0, limit, service, busOnly });
+          continue;
+        }
+        carLaneNodes.add(a);
+        carLaneNodes.add(b);
         length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
         edges.push({ from: a, to: b, offset: 0, limit, service });
       }
     }
   }
   if (laneNodes.size > 0) {
-    joinStreetsToLanes(nodes, edges, streetEdges, laneNodes);
+    joinStreetsToLanes(nodes, edges, streetEdges, laneNodes, carLaneNodes);
     keepLargestPart(nodes.length, edges, streetEdges);
   }
 
@@ -224,13 +250,18 @@ export function buildRoadNetwork(elements: DiscreteElement[], anchor: GeoAnchor,
   nodes.forEach((p, i) => {
     if (radius(p) >= maxRadius * RIM_SHARE) rim.add(i);
   });
-  const entries = edges
-    .map((edge, i) => ({ edge, i }))
-    .filter(({ edge }) => {
-      const feeders = incoming[edge.from].filter((j) => edges[j].from !== edge.to);
-      return feeders.length === 0 || rim.has(edge.from);
-    })
-    .map(({ i }) => i);
+  // Cars never take a bus lane: for them it neither feeds an edge nor is one.
+  const entriesFor = (bus: boolean) =>
+    edges
+      .map((edge, i) => ({ edge, i }))
+      .filter(({ edge }) => {
+        if (!bus && edge.busOnly) return false;
+        const feeders = incoming[edge.from].filter((j) => edges[j].from !== edge.to && (bus || !edges[j].busOnly));
+        return feeders.length === 0 || rim.has(edge.from);
+      })
+      .map(({ i }) => i);
+  const entries = entriesFor(false);
+  const busEntries = edges.some((edge) => edge.busOnly) ? entriesFor(true) : [];
 
   const signals = elements
     .filter((e) => e.type === "traffic_signal" && e.geometry.type === "Point")
@@ -256,7 +287,17 @@ export function buildRoadNetwork(elements: DiscreteElement[], anchor: GeoAnchor,
     .filter((axis) => axis !== null)
     .map((axis) => ({ a: axis.points[0], b: axis.points[1] }));
 
-  return { nodes, edges, out, entries: entries.length > 0 ? entries : edges.map((_, i) => i), rim, length, signals, crossings };
+  return {
+    nodes,
+    edges,
+    out,
+    entries: entries.length > 0 ? entries : edges.map((_, i) => i).filter((i) => !edges[i].busOnly),
+    busEntries,
+    rim,
+    length,
+    signals,
+    crossings,
+  };
 }
 
 /** With a street model, traffic runs on one network: the connected part of
@@ -288,7 +329,13 @@ function keepLargestPart(nodeCount: number, edges: RoadEdge[], streetEdges: numb
  * other (the streets stop short of the lanes): each loose street end is
  * joined to the nearest lane start it can drive into, and the nearest lane
  * end can drive into it. */
-function joinStreetsToLanes(nodes: Point[], edges: RoadEdge[], streetEdges: number, laneNodes: Set<number>): void {
+function joinStreetsToLanes(
+  nodes: Point[],
+  edges: RoadEdge[],
+  streetEdges: number,
+  laneNodes: Set<number>,
+  carLaneNodes: Set<number>
+): void {
   const laneIn = new Map<number, number>();
   const laneOut = new Map<number, number>();
   const streetNeighbours = new Map<number, Set<number>>();
@@ -324,11 +371,11 @@ function joinStreetsToLanes(nodes: Point[], edges: RoadEdge[], streetEdges: numb
     const { limit, service } = template(n);
     if (arrives.has(n)) {
       const start = nearest(nodes[n], starts);
-      if (start >= 0) edges.push({ from: n, to: start, offset: 0, limit, service });
+      if (start >= 0) edges.push({ from: n, to: start, offset: 0, limit, service, busOnly: !carLaneNodes.has(start) });
     }
     if (leaves.has(n)) {
       const end = nearest(nodes[n], ends);
-      if (end >= 0) edges.push({ from: end, to: n, offset: 0, limit, service });
+      if (end >= 0) edges.push({ from: end, to: n, offset: 0, limit, service, busOnly: !carLaneNodes.has(end) });
     }
   }
 }
@@ -416,7 +463,7 @@ class Car {
     const points: Point[] = [network.nodes[network.edges[route[0]].from], ...route.map((e) => network.nodes[network.edges[e].to])];
     const offsets = points.map((_, i) => network.edges[route[Math.min(i, route.length - 1)]].offset);
     this.track = new Track(points, offsets);
-    this.limits = route.map((e) => network.edges[e].limit);
+    this.limits = route.map((e) => (model === BUS ? Math.min(BUS_SPEED, network.edges[e].limit) : network.edges[e].limit));
     this.v = this.limits[0];
 
     const tp = this.track.points;
@@ -447,6 +494,10 @@ class Car {
     });
     this.stops.sort((a, b) => a.s - b.s);
     this.place();
+  }
+
+  get length(): number {
+    return this.model === BUS ? BUS_SIZE.z : CAR_LENGTH_M;
   }
 
   get finished(): boolean {
@@ -480,7 +531,8 @@ class Car {
     target = Math.min(target, brake(gapAhead - FOLLOW_GAP_M));
 
     const change = target - this.v;
-    this.v = Math.max(0, this.v + Math.max(-DECELERATION * 1.5 * delta, Math.min(ACCELERATION * delta, change)));
+    const acceleration = this.model === BUS ? BUS_ACCELERATION : ACCELERATION;
+    this.v = Math.max(0, this.v + Math.max(-DECELERATION * 1.5 * delta, Math.min(acceleration * delta, change)));
     this.s += this.v * delta;
     this.place();
   }
@@ -512,9 +564,39 @@ function bodyTintMaterial(source: THREE.Material): THREE.Material {
   return addLampLighting(material);
 }
 
+/** A city bus, front towards +Z: a plain box body with a band of windows, a
+ * windscreen, a pale roof and four wheels, coloured per vertex. */
+function buildBusGeometry(): THREE.BufferGeometry {
+  const [w, h, l] = [BUS_SIZE.x, BUS_SIZE.y, BUS_SIZE.z];
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, colour: number) => {
+    geometry.translate(x, y, z);
+    const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+    const c = new THREE.Color(colour);
+    const colours = new Float32Array(flat.getAttribute("position").count * 3);
+    for (let i = 0; i < colours.length; i += 3) colours.set([c.r, c.g, c.b], i);
+    flat.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    parts.push(flat);
+  };
+  const floor = 0.35;
+  add(new THREE.BoxGeometry(w, h - floor - 0.12, l), 0, floor + (h - floor - 0.12) / 2, 0, 0xb3261e);
+  add(new THREE.BoxGeometry(w - 0.3, 0.12, l - 0.6), 0, h - 0.06, 0, 0xe9e7e2);
+  add(new THREE.BoxGeometry(w + 0.03, 0.95, l - 1.2), 0, 2.0, -0.2, 0x1b2026);
+  add(new THREE.BoxGeometry(w - 0.3, 1.45, 0.06), 0, 1.85, l / 2 + 0.01, 0x1b2026);
+  add(new THREE.BoxGeometry(w - 0.5, 0.8, 0.06), 0, 2.05, -l / 2 - 0.01, 0x1b2026);
+  for (const z of [l / 2 - 2.7, -l / 2 + 3.2]) {
+    for (const x of [-1, 1]) {
+      const wheel = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14);
+      wheel.rotateZ(Math.PI / 2);
+      add(wheel, (x * (w - 0.28)) / 2, 0.5, z, 0x151515);
+    }
+  }
+  return mergeGeometries(parts, false);
+}
+
 /** A drive from an entry until the car leaves the network (or has driven
  * long enough), preferring to carry on straight. */
-function makeRoute(network: RoadNetwork, random: () => number): number[] | null {
+function makeRoute(network: RoadNetwork, random: () => number, bus = false): number[] | null {
   const pickWeighted = <T,>(items: T[], weight: (item: T) => number): T | null => {
     const total = items.reduce((sum, item) => sum + weight(item), 0);
     if (total <= 0) return null;
@@ -522,7 +604,9 @@ function makeRoute(network: RoadNetwork, random: () => number): number[] | null 
     for (const item of items) if ((pick -= weight(item)) <= 0) return item;
     return items[items.length - 1];
   };
-  const start = pickWeighted(network.entries, (e) => (network.edges[e].service ? SERVICE_WEIGHT : 1));
+  // A bus keeps to the bus lanes where there are some.
+  const kind = (edge: RoadEdge) => (edge.service ? SERVICE_WEIGHT : 1) * (bus && edge.busOnly ? BUS_LANE_WEIGHT : 1);
+  const start = pickWeighted(bus ? network.busEntries : network.entries, (e) => kind(network.edges[e]));
   if (start === null) return null;
   const route = [start];
   const used = new Set<number>([start]);
@@ -534,13 +618,15 @@ function makeRoute(network: RoadNetwork, random: () => number): number[] | null 
     travelled += Math.hypot(bx - ax, bz - az);
     if (travelled > MAX_ROUTE_M || (travelled > MIN_ROUTE_M && network.rim.has(current.to))) break;
     const heading = Math.atan2(bx - ax, bz - az);
-    const options = network.out[current.to].filter((e) => network.edges[e].to !== current.from && !used.has(e));
+    const options = network.out[current.to].filter(
+      (e) => network.edges[e].to !== current.from && !used.has(e) && (bus || !network.edges[e].busOnly)
+    );
     const next = pickWeighted(options, (e) => {
       const edge = network.edges[e];
       const [cx, cz] = network.nodes[edge.to];
       const turn = Math.atan2(cx - bx, cz - bz) - heading;
       const straightness = (1 + Math.cos(turn)) / 2;
-      return (edge.service ? SERVICE_WEIGHT : 1) * (0.1 + straightness * straightness);
+      return kind(edge) * (0.1 + straightness * straightness);
     });
     if (next === null) break;
     route.push(next);
@@ -557,6 +643,7 @@ export class Traffic {
   private network: RoadNetwork | null = null;
   private assets: VehicleAsset[] | null = null;
   private meshes: THREE.InstancedMesh[] = [];
+  private buses: THREE.InstancedMesh | null = null;
   private headlights: THREE.InstancedMesh | null = null;
   private taillights: THREE.InstancedMesh | null = null;
   /** Three lenses on each of the four faces of every signal. */
@@ -599,9 +686,17 @@ export class Traffic {
           this.group.add(mesh);
           return mesh;
         });
+        this.buses = new THREE.InstancedMesh(buildBusGeometry(), addLampLighting(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })), MAX_BUSES);
+        this.buses.count = 0;
+        this.buses.castShadow = true;
+        this.buses.receiveShadow = true;
+        sunShadowOnly(this.buses);
+        this.buses.frustumCulled = false;
+        this.buses.name = "buses";
+        this.group.add(this.buses);
         const lamp = new THREE.BoxGeometry(0.22, 0.1, 0.05);
-        this.headlights = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xfff1cc }), MAX_CARS * 2);
-        this.taillights = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xff2211 }), MAX_CARS * 2);
+        this.headlights = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xfff1cc }), (MAX_CARS + MAX_BUSES) * 2);
+        this.taillights = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xff2211 }), (MAX_CARS + MAX_BUSES) * 2);
         for (const lights of [this.headlights, this.taillights]) {
           lights.count = 0;
           lights.frustumCulled = false;
@@ -658,9 +753,10 @@ export class Traffic {
     this.unsettled = true;
     const network = this.network;
     if (!network) return;
-    const initial = this.targetCount();
+    const buses = this.busTarget();
+    const initial = this.targetCount() + buses;
     for (let i = 0; i < initial * 3 && this.cars.length < initial; i++) {
-      const car = this.spawn();
+      const car = this.spawn(i < buses);
       if (!car) continue;
       car.s = this.random() * car.track.length * 0.9;
       car.update(0, 0, network, () => false, Infinity);
@@ -755,8 +851,10 @@ export class Traffic {
     this.cars = this.cars.filter((car) => !car.finished);
 
     this.spawnCooldown -= delta;
-    if (this.cars.length < this.targetCount() && this.spawnCooldown <= 0) {
-      const car = this.spawn();
+    const buses = this.cars.reduce((count, car) => count + (car.model === BUS ? 1 : 0), 0);
+    const wantBus = buses < this.busTarget();
+    if ((wantBus || this.cars.length - buses < this.targetCount()) && this.spawnCooldown <= 0) {
+      const car = this.spawn(wantBus);
       if (car && this.cars.every((other) => Math.hypot(other.x - car.x, other.z - car.z) > SPAWN_CLEARANCE_M)) {
         this.cars.push(car);
       }
@@ -770,6 +868,7 @@ export class Traffic {
   dispose(): void {
     this.disposed = true;
     for (const mesh of this.meshes) mesh.dispose();
+    this.buses?.dispose();
     this.headlights?.dispose();
     this.taillights?.dispose();
     this.lenses?.dispose();
@@ -781,10 +880,16 @@ export class Traffic {
     return Math.round(this.target * Math.min(MAX_CARS, this.network.length / STREET_M_PER_CAR));
   }
 
-  private spawn(): Car | null {
+  private busTarget(): number {
+    if (!this.network || this.network.busEntries.length === 0) return 0;
+    return Math.min(MAX_BUSES, Math.max(1, Math.round(this.targetCount() * BUS_SHARE)));
+  }
+
+  private spawn(bus = false): Car | null {
     const network = this.network!;
-    const route = makeRoute(network, this.random);
+    const route = makeRoute(network, this.random, bus);
     if (!route) return null;
+    if (bus) return new Car(BUS, BUS_COLOUR, network, route);
     // By the model count, not the loaded assets, so the layout doesn't
     // depend on whether the models have finished loading.
     const model = Math.floor(this.random() * VEHICLE_FILES.length);
@@ -809,11 +914,13 @@ export class Traffic {
       // is meaningless — each could see the other a few centimetres in front
       // and both would wait forever. Only the order decides: the later car
       // yields, the earlier one carries on.
-      if (Math.abs(along) < CAR_LENGTH_M) {
+      // Centre to centre; `extra` is what the two are longer than cars.
+      const extra = (car.length + other.length) / 2 - CAR_LENGTH_M;
+      if (Math.abs(along) < CAR_LENGTH_M + extra) {
         if (otherIndex < index) best = 0;
         return;
       }
-      if (along > 0) best = Math.min(best, along);
+      if (along > 0) best = Math.min(best, along - extra);
     });
     return best;
   }
@@ -821,17 +928,23 @@ export class Traffic {
   private draw(): void {
     const counts = this.meshes.map(() => 0);
     let lights = 0;
+    let buses = 0;
     for (const car of this.cars) {
-      const mesh = this.meshes[car.model];
-      if (!mesh) continue;
-      this.rotation.setFromAxisAngle(this.up, car.yaw + (MODEL_FORWARD > 0 ? 0 : Math.PI));
+      const bus = car.model === BUS;
+      const mesh = bus ? this.buses : this.meshes[car.model];
+      if (!mesh || (bus && buses >= MAX_BUSES)) continue;
+      this.rotation.setFromAxisAngle(this.up, car.yaw + (MODEL_FORWARD > 0 || bus ? 0 : Math.PI));
       const ground = this.terrain.heightAt(car.x, car.z);
       this.matrix.compose(this.position.set(car.x, ground, car.z), this.rotation, this.scale);
-      mesh.setColorAt(counts[car.model], car.colour);
-      mesh.setMatrixAt(counts[car.model]++, this.matrix);
+      if (bus) {
+        mesh.setMatrixAt(buses++, this.matrix);
+      } else {
+        mesh.setColorAt(counts[car.model], car.colour);
+        mesh.setMatrixAt(counts[car.model]++, this.matrix);
+      }
 
       if (this.dark && this.headlights && this.taillights) {
-        const size = this.assets![car.model].size;
+        const size = bus ? BUS_SIZE : this.assets![car.model].size;
         const fx = Math.sin(car.yaw);
         const fz = Math.cos(car.yaw);
         for (const side of [-1, 1]) {
@@ -850,6 +963,10 @@ export class Traffic {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
+    if (this.buses) {
+      this.buses.count = buses;
+      this.buses.instanceMatrix.needsUpdate = true;
+    }
     for (const lamps of [this.headlights, this.taillights]) {
       if (!lamps) continue;
       lamps.count = lights;

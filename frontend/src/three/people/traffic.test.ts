@@ -23,9 +23,11 @@ describe("buildRoadNetwork with lane paths", () => {
 
   it("drives cars one way along the lanes, not on bus-only ones", () => {
     const network = buildRoadNetwork(lanes, anchor, site);
-    expect(network.edges).toHaveLength(2);
+    const cars = network.edges.filter((e) => !e.busOnly);
+    expect(cars).toHaveLength(2);
     expect(network.edges.every((e) => e.offset === 0)).toBe(true);
-    const [a, b] = network.edges;
+    expect(network.entries.every((i) => !network.edges[i].busOnly)).toBe(true);
+    const [a, b] = cars;
     expect(network.nodes[a.from]).toEqual([0, -0]);
     expect(a.to).toBe(b.from);
     expect(b.limit).toBeLessThan(a.limit);   // a turn is taken slower
@@ -46,5 +48,12 @@ describe("buildRoadNetwork with lane paths", () => {
     const loop = element("loop", "street", [[0, 60], [30, 60], [30, 80]], { width: 5, highway: "service" });
     const network = buildRoadNetwork([...lanes, loop], anchor, site);
     expect(network.edges).toHaveLength(2);
+  });
+
+  it("lets buses in on the bus lanes, and only where there are some", () => {
+    const joined = [...lanes, element("bus2", "lane_path", [[40, 4], [50, 10]], { modes: ["bus"], minor: false, path_kind: "connector" })];
+    const network = buildRoadNetwork(joined, anchor, site);
+    expect(network.busEntries.some((i) => network.edges[i].busOnly)).toBe(true);
+    expect(buildRoadNetwork(lanes.slice(0, 2), anchor, site).busEntries).toHaveLength(0);
   });
 });
